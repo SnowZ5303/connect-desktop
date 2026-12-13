@@ -1,0 +1,221 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:s="using:ConnectDesktop.App.Services"
+             x:Class="ConnectDesktop.App.Views.TvView">
+  <UserControl.Styles>
+    <Style Selector="Border.row">
+      <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="16,14" />
+    </Style>
+    <Style Selector="TextBlock.rowTitle">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Button.key">
+      <Setter Property="Height" Value="48" />
+      <Setter Property="MinWidth" Value="92" />
+      <Setter Property="Margin" Value="4" />
+    </Style>
+  </UserControl.Styles>
+
+  <ScrollViewer>
+    <StackPanel Spacing="16" Margin="0,0,8,0">
+
+      <StackPanel Spacing="4">
+        <TextBlock Text="{s:Tr tv.title}" Classes="heading" />
+        <TextBlock Text="{s:Tr tv.subtitle}" Classes="muted" />
+      </StackPanel>
+
+      <!-- Estado da TV atual -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Path Classes="icon accent" Data="{StaticResource IconTv}" VerticalAlignment="Center" />
+            <TextBlock Text="{s:Tr tv.current.title}" Classes="title" VerticalAlignment="Center" />
+          </StackPanel>
+          <TextBlock x:Name="CurrentTvText" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock x:Name="StateLabel" Classes="muted" TextWrapping="Wrap" />
+          <TextBlock x:Name="ErrorLabel" TextWrapping="Wrap" FontWeight="SemiBold"
+                     Foreground="{DynamicResource StatusErrorBrush}" IsVisible="False" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button x:Name="ScreenButton" Classes="primary" MinWidth="180" Content="{s:Tr tv.screen.open}" />
+            <Button x:Name="DisconnectButton" Classes="tile" MinWidth="150" Content="{s:Tr tv.disconnect}" />
+            <Button x:Name="ForgetButton" Classes="tile" MinWidth="150" Content="{s:Tr tv.forget}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Mostrar a tela do PC na TV -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{s:Tr tv.cast.title}" Classes="title" />
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <TextBlock Text="{s:Tr tv.cast.quality}" Classes="muted" VerticalAlignment="Center" />
+            <ComboBox x:Name="CastQualityCombo" Width="200" />
+          </StackPanel>
+          <Button x:Name="CastButton" Classes="primary" HorizontalAlignment="Left" MinWidth="200" />
+          <TextBlock x:Name="CastStatsText" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
+          <TextBlock Text="{s:Tr tv.cast.hint}" Classes="muted" TextWrapping="Wrap" />
+          <TextBlock x:Name="CastNoFfmpegText" Text="{s:Tr tv.cast.noFfmpeg}" TextWrapping="Wrap" FontWeight="SemiBold"
+                     Foreground="{DynamicResource StatusErrorBrush}" IsVisible="False" />
+        </StackPanel>
+      </Border>
+
+      <!-- Encontrar TV -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{s:Tr tv.find.title}" Classes="title" />
+          <Button x:Name="ScanButton" Classes="primary" HorizontalAlignment="Left" MinWidth="200"
+                  Content="{s:Tr tv.find.scan}" />
+          <ProgressBar x:Name="ScanProgress" IsIndeterminate="True" Height="4" IsVisible="False" />
+          <StackPanel x:Name="FoundList" Spacing="8" />
+          <TextBlock x:Name="FoundEmptyText" Text="{s:Tr tv.find.empty}" Classes="muted" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox x:Name="AddressBox" Grid.Column="0" Classes="field" Margin="0,0,12,0"
+                     Watermark="{s:Tr tv.find.ipWatermark}" />
+            <Button x:Name="ConnectIpButton" Grid.Column="1" Classes="primary" MinWidth="140"
+                    Content="{s:Tr tv.find.connect}" />
+          </Grid>
+          <TextBlock Text="{s:Tr tv.find.hint}" TextWrapping="Wrap" Classes="muted" />
+        </StackPanel>
+      </Border>
+
+      <!-- Controle remoto -->
+      <Border Classes="card">
+        <StackPanel Spacing="14">
+          <TextBlock Text="{s:Tr tv.remote.title}" Classes="title" />
+          <TextBlock x:Name="RemoteNotice" Text="{s:Tr tv.remote.notConnected}" Classes="muted"
+                     TextWrapping="Wrap" />
+          <StackPanel x:Name="RemotePanel" Spacing="14" IsEnabled="False">
+            <StackPanel Orientation="Horizontal" Spacing="32">
+              <!-- Navegação -->
+              <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,Auto">
+                <Button Grid.Row="0" Grid.Column="0" Classes="tile key" Tag="Back" Content="{s:Tr tv.remote.back}" Click="OnKeyClick" />
+                <Button Grid.Row="0" Grid.Column="1" Classes="tile key" Tag="Up" Content="↑" Click="OnKeyClick" />
+                <Button Grid.Row="0" Grid.Column="2" Classes="tile key" Tag="Home" Content="{s:Tr tv.remote.home}" Click="OnKeyClick" />
+                <Button Grid.Row="1" Grid.Column="0" Classes="tile key" Tag="Left" Content="←" Click="OnKeyClick" />
+                <Button Grid.Row="1" Grid.Column="1" Classes="primary key" Tag="Enter" Content="{s:Tr tv.remote.ok}" Click="OnKeyClick" />
+                <Button Grid.Row="1" Grid.Column="2" Classes="tile key" Tag="Right" Content="→" Click="OnKeyClick" />
+                <Button Grid.Row="2" Grid.Column="0" Classes="tile key" Tag="Menu" Content="{s:Tr tv.remote.menu}" Click="OnKeyClick" />
+                <Button Grid.Row="2" Grid.Column="1" Classes="tile key" Tag="Down" Content="↓" Click="OnKeyClick" />
+              </Grid>
+
+              <!-- Volume, mudo, canal e desligar -->
+              <StackPanel Orientation="Horizontal" Spacing="16">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="{s:Tr tv.remote.volume}" Classes="muted" HorizontalAlignment="Center" />
+                  <Button x:Name="VolumeUpButton" Classes="tile key" Content="+" />
+                  <Button x:Name="VolumeDownButton" Classes="tile key" Content="−" />
+                  <Button x:Name="MuteButton" Classes="tile key" Content="{s:Tr tv.remote.mute}" />
+                </StackPanel>
+                <StackPanel Spacing="4">
+                  <TextBlock Text="{s:Tr tv.remote.channel}" Classes="muted" HorizontalAlignment="Center" />
+                  <Button x:Name="ChannelUpButton" Classes="tile key" Content="+" />
+                  <Button x:Name="ChannelDownButton" Classes="tile key" Content="−" />
+                </StackPanel>
+                <StackPanel VerticalAlignment="Bottom">
+                  <Button x:Name="TurnOffButton" Classes="tile key" Content="{s:Tr tv.remote.turnOff}" />
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+
+            <!-- Teclado numérico -->
+            <StackPanel Spacing="4">
+              <TextBlock Text="{s:Tr tv.remote.numbers}" Classes="muted" />
+              <UniformGrid Columns="5">
+                <Button Classes="tile" Width="56" Height="44" Margin="3" Tag="D1" Content="1" Click="OnKeyClick" />
+                <Button Classes="tile" Width="56" Height="44" Margin="3" Tag="D2" Content="2" Click="OnKeyClick" />
+                <Button Classes="tile" Width="56" Height="44" Margin="3" Tag="D3" Content="3" Click="OnKeyClick" />
+                <Button Classes="tile" Width="56" Height="44" Margin="3" Tag="D4" Content="4" Click="OnKeyClick" />
+                <Button Classes="tile" Width="56" Height="44" Margin="3" Tag="D5" Content="5" Click="OnKeyClick" />
+                <Button Classes="tile" Width="56" Height="44" Margin="3" Tag="D6" Content="6" Click="OnKeyClick" />
+                <Button Classes="tile" Width="56" Height="44" Margin="3" Tag="D7" Content="7" Click="OnKeyClick" />
+                <Button Classes="tile" Width="56" Height="44" Margin="3" Tag="D8" Content="8" Click="OnKeyClick" />
+                <Button Classes="tile" Width="56" Height="44" Margin="3" Tag="D9" Content="9" Click="OnKeyClick" />
+                <Button Classes="tile" Width="56" Height="44" Margin="3" Tag="D0" Content="0" Click="OnKeyClick" />
+              </UniformGrid>
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Touchpad -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{s:Tr tv.touch.title}" Classes="title" />
+          <TextBlock Text="{s:Tr tv.touch.hint}" Classes="muted" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <Border x:Name="TouchPad" Classes="card" Width="360" Height="200" />
+            <StackPanel Spacing="10" VerticalAlignment="Center">
+              <Button x:Name="TouchClickButton" Classes="primary" Width="140" Content="{s:Tr tv.touch.click}" />
+              <Button x:Name="TouchBackButton" Classes="tile" Width="140" Height="46" Content="{s:Tr tv.remote.back}" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Digitar na TV -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{s:Tr tv.type.title}" Classes="title" />
+          <TextBlock Text="{s:Tr tv.type.hint}" Classes="muted" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox x:Name="TypeBox" Grid.Column="0" Classes="field" Margin="0,0,12,0"
+                     Watermark="{s:Tr tv.type.watermark}" />
+            <Button x:Name="SendTextButton" Grid.Column="1" Classes="primary" MinWidth="140"
+                    Content="{s:Tr tv.type.send}" />
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button x:Name="TypeEnterButton" Classes="tile" MinWidth="140" Content="{s:Tr tv.type.enter}" />
+            <Button x:Name="TypeDeleteButton" Classes="tile" MinWidth="140" Content="{s:Tr tv.type.delete}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Links e apps -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{s:Tr tv.apps.title}" Classes="title" />
+          <Button x:Name="ClipboardOpenButton" Classes="tile" HorizontalAlignment="Left" MinWidth="260"
+                  Content="{s:Tr tv.apps.openClipboard}" />
+          <TextBlock x:Name="ClipboardNotice" Text="{s:Tr tv.apps.clipboardEmpty}" Classes="muted"
+                     TextWrapping="Wrap" IsVisible="False" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox x:Name="UrlBox" Grid.Column="0" Classes="field" Margin="0,0,12,0"
+                     Watermark="{s:Tr tv.apps.urlWatermark}" />
+            <Button x:Name="OpenUrlButton" Grid.Column="1" Classes="primary" MinWidth="140"
+                    Content="{s:Tr tv.apps.open}" />
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button x:Name="YouTubeButton" Classes="tile" MinWidth="130" Content="{s:Tr tv.apps.youtube}" />
+            <Button x:Name="NetflixButton" Classes="tile" MinWidth="130" Content="{s:Tr tv.apps.netflix}" />
+            <Button x:Name="BrowserButton" Classes="tile" MinWidth="130" Content="{s:Tr tv.apps.browser}" />
+            <Button x:Name="LoadAppsButton" Classes="tile" MinWidth="150" Content="{s:Tr tv.apps.load}" />
+          </StackPanel>
+          <StackPanel x:Name="AppsList" Spacing="8" />
+          <TextBlock x:Name="AppsEmptyText" Text="{s:Tr tv.apps.empty}" Classes="muted" IsVisible="False" />
+        </StackPanel>
+      </Border>
+
+      <!-- Mouse e teclado do PC na TV -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{s:Tr tv.share.title}" Classes="title" />
+          <CheckBox x:Name="EdgeCheck" Content="{s:Tr tv.share.enable}" />
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <TextBlock Text="{s:Tr tv.share.side}" Classes="muted" VerticalAlignment="Center" />
+            <ComboBox x:Name="SideCombo" Width="200" />
+          </StackPanel>
+          <TextBlock Text="{s:Tr tv.share.hint}" Classes="muted" TextWrapping="Wrap" />
+          <TextBlock x:Name="OnTvText" Text="{s:Tr tv.share.onTv}" FontWeight="SemiBold"
+                     Foreground="{DynamicResource AccentBrush}" IsVisible="False" />
+        </StackPanel>
+      </Border>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

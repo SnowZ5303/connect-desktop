@@ -7,3 +7,5 @@ artifacts/
 .vs/
 *.suo
 CLAUDE.local.md
+ffmpeg/
+*.ffmpeg.zip

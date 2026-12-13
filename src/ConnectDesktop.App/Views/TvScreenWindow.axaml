@@ -1,0 +1,32 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:s="using:ConnectDesktop.App.Services"
+        x:Class="ConnectDesktop.App.Views.TvScreenWindow"
+        Title="{s:Tr tv.screen.title}"
+        Width="960" Height="580"
+        MinWidth="480" MinHeight="300"
+        CanResize="True"
+        WindowStartupLocation="CenterScreen"
+        Background="Black">
+  <Grid RowDefinitions="*,Auto">
+
+    <!-- Imagem da TV -->
+    <Grid Grid.Row="0">
+      <Image x:Name="ScreenImage" Stretch="Uniform" />
+      <TextBlock x:Name="MessageText" Foreground="White" FontSize="16" TextWrapping="Wrap"
+                 TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
+                 Margin="24" IsVisible="False" />
+    </Grid>
+
+    <!-- Barra inferior: quadros/s, dica e pausar -->
+    <Border Grid.Row="1" Background="{DynamicResource CardBrush}"
+            BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="0,1,0,0" Padding="16,10">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <TextBlock x:Name="FpsText" Classes="muted" VerticalAlignment="Center" Margin="0,0,16,0" />
+        <TextBlock x:Name="HintText" Grid.Column="1" Text="{s:Tr tv.screen.hint}" Classes="muted"
+                   TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0" />
+        <Button x:Name="PauseButton" Grid.Column="2" Classes="primary" MinWidth="140" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

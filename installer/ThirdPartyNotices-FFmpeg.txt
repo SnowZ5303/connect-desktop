@@ -1,0 +1,22 @@
+Avisos de terceiros: FFmpeg
+===========================
+
+(Português)
+
+O Connect Desktop inclui o FFmpeg (https://ffmpeg.org), usado para transmitir a tela para a TV.
+O FFmpeg é licenciado sob a LGPL v3 ou posterior. O binário incluído é um build de
+https://github.com/BtbN/FFmpeg-Builds (build LGPL, arquivo ffmpeg.exe).
+O texto da licença do build está em LICENSE-FFmpeg.txt, nesta mesma pasta.
+O código-fonte do FFmpeg está em https://ffmpeg.org/download.html e o dos builds em
+https://github.com/BtbN/FFmpeg-Builds.
+O FFmpeg é executado como processo separado, sem modificações.
+
+(English)
+
+The Connect Desktop includes FFmpeg (https://ffmpeg.org), used to stream the screen to the TV.
+FFmpeg is licensed under the LGPL v3 or later. The included binary is a build from
+https://github.com/BtbN/FFmpeg-Builds (LGPL build, file ffmpeg.exe).
+The license text of the build is in LICENSE-FFmpeg.txt, in this same folder.
+The FFmpeg source code is available at https://ffmpeg.org/download.html and the build
+source at https://github.com/BtbN/FFmpeg-Builds.
+FFmpeg runs as a separate process, without modifications.

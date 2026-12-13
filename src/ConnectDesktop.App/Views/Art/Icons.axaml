@@ -31,4 +31,5 @@
   <StreamGeometry x:Key="IconWinMaximize">M5 5h14v14H5z</StreamGeometry>
   <StreamGeometry x:Key="IconWinRestore">M8 4h12v12 M4 8h12v12H4z</StreamGeometry>
   <StreamGeometry x:Key="IconWinClose">M6 6l12 12 M18 6L6 18</StreamGeometry>
+  <StreamGeometry x:Key="IconTv">M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M8 21h8 M12 18v3 M8 1.5l4 2.5 4-2.5</StreamGeometry>
 </ResourceDictionary>

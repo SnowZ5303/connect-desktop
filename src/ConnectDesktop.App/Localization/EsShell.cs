@@ -10,6 +10,7 @@ internal static class EsShell
         ["app.version"] = "v{0}",
         ["nav.connection"] = "Conexión",
         ["nav.devices"] = "Dispositivos",
+        ["nav.tv"] = "TV",
         ["nav.transfers"] = "Transferencias",
         ["nav.saved_pairs"] = "Pares guardados",
         ["nav.settings"] = "Configuración",

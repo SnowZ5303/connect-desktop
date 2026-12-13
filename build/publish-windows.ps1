@@ -16,6 +16,12 @@ Write-Host "Publicando Connect Desktop $Version ($Repo) para win-x64..."
 dotnet publish $appProject -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$Version -p:GitHubRepo=$Repo -o $publishDir
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish falhou (codigo $LASTEXITCODE)." }
 
+Write-Host 'Incluindo FFmpeg (transmissao para a TV)...'
+$ffmpegDir = Join-Path $publishDir 'ffmpeg'
+& (Join-Path $PSScriptRoot 'get-ffmpeg.ps1') -Dest $ffmpegDir
+if ($LASTEXITCODE -ne 0) { throw "get-ffmpeg.ps1 falhou (codigo $LASTEXITCODE)." }
+Copy-Item -Path (Join-Path $root 'installer\ThirdPartyNotices-FFmpeg.txt') -Destination $ffmpegDir -Force
+
 $programFilesX86 = ${env:ProgramFiles(x86)}
 $candidates = @(
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",

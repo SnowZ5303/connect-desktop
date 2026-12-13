@@ -56,6 +56,18 @@ public sealed class AppSettings
     /// <summary>"" = pasta padrão (FileTransferService.DefaultDownloadDir).</summary>
     public string DownloadDir { get; set; } = "";
 
+    // ---- v1.0.5 (TV LG webOS) ----
+    /// <summary>IP da TV escolhida ("" = nenhuma).</summary>
+    public string TvHost { get; set; } = "";
+    public string TvName { get; set; } = "";
+    /// <summary>client-key devolvida pela TV no pareamento ("" = ainda não pareada).</summary>
+    public string TvClientKey { get; set; } = "";
+    /// <summary>Lado da tela em que a TV fica (mouse pela borda). Tem que ser diferente de SecondarySide.</summary>
+    public ScreenSide TvSide { get; set; } = ScreenSide.Top;
+    /// <summary>Liga o mouse e o teclado do PC na TV pela borda.</summary>
+    public bool TvEdgeEnabled { get; set; } = false;
+    public string CastPreset { get; set; } = "1080p60";
+
     /// <summary>Carrega de <paramref name="path"/> (padrão AppPaths.SettingsFile). Se não existir/corrompido, cria padrão
     /// (com DeviceId novo e DeviceName = MachineName) e salva. Nunca lança.</summary>
     public static AppSettings Load(string? path = null)

@@ -10,6 +10,7 @@ internal static class EnShell
         ["app.version"] = "v{0}",
         ["nav.connection"] = "Connection",
         ["nav.devices"] = "Devices",
+        ["nav.tv"] = "TV",
         ["nav.transfers"] = "Transfers",
         ["nav.saved_pairs"] = "Saved pairs",
         ["nav.settings"] = "Settings",

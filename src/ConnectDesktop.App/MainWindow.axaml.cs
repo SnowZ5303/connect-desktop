@@ -61,6 +61,7 @@ public partial class MainWindow : Window
         Icon = AppIcon.Create();
         _navButtons["connection"] = NavConnection;
         _navButtons["devices"] = NavDevices;
+        _navButtons["tv"] = NavTv;
         _navButtons["transfers"] = NavTransfers;
         _navButtons["pairs"] = NavPairs;
         _navButtons["general"] = NavGeneral;
@@ -389,10 +390,10 @@ public partial class MainWindow : Window
 
     // ---------------- Menu reordenável ----------------
 
-    /// <summary>Conexão, Dispositivos, Transferências e Pares salvos podem trocar de lugar entre si (Configurações e Sobre ficam fixos).</summary>
+    /// <summary>Conexão, Dispositivos, TV, Transferências e Pares salvos podem trocar de lugar entre si (Configurações e Sobre ficam fixos).</summary>
     private void AttachNavDrag()
     {
-        foreach (var button in new[] { NavConnection, NavDevices, NavTransfers, NavPairs })
+        foreach (var button in new[] { NavConnection, NavDevices, NavTv, NavTransfers, NavPairs })
         {
             button.AddHandler(PointerPressedEvent, OnNavPointerPressed, RoutingStrategies.Tunnel);
             button.AddHandler(PointerMovedEvent, OnNavPointerMoved, RoutingStrategies.Tunnel);
@@ -548,6 +549,7 @@ public partial class MainWindow : Window
     private static UserControl CreatePage(string key) => key switch
     {
         "devices" => new DevicesView(),
+        "tv" => new TvView(),
         "transfers" => new TransfersView(),
         "pairs" => new SavedPairsView(),
         "general" => new SettingsGeneralView(),

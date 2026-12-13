@@ -93,6 +93,16 @@ bash build/publish-mac.sh 1.0.0 SnowZ5303/connect-desktop osx-arm64
 bash build/publish-linux.sh 1.0.0 SnowZ5303/connect-desktop
 ```
 
+### FFmpeg (transmissão para a TV)
+
+A transmissão da tela para a TV usa o `ffmpeg.exe`, que não vai para o Git. O app procura em `<pasta do app>\ffmpeg\ffmpeg.exe` (ou no caminho definido na variável `CONNECTDESKTOP_FFMPEG`). Para desenvolvimento, baixe o build LGPL com:
+
+```powershell
+./build/get-ffmpeg.ps1 -Dest src/ConnectDesktop.App/bin/Debug/net8.0/ffmpeg
+```
+
+Use `-Force` para baixar de novo. O `publish-windows.ps1` já faz esse download e inclui o FFmpeg no instalador.
+
 A cada push na branch `main`, o GitHub Actions (`.github/workflows/release.yml`) compila os três sistemas e publica uma nova Release com os instaladores.
 
 ## Limitações

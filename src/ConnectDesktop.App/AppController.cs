@@ -89,6 +89,10 @@ public sealed class AppController
         Store = CreateStore();
         Files = new FileTransferService(EffectiveDownloadDir());
 
+        Tv = new TvController(Settings, SaveSettings);
+        Tv.SecondarySide = Settings.SecondarySide;
+        Tv.CanEnter = () => _primarySession?.State != PrimaryState.Remote;
+
         _codeTimer = new DispatcherTimer { Interval = CodeRenewInterval };
         _codeTimer.Tick += (_, _) => RenewPairingCode();
 
@@ -108,6 +112,9 @@ public sealed class AppController
 
     /// <summary>Configurações carregadas (a UI lê daqui).</summary>
     public AppSettings Settings { get; }
+
+    /// <summary>TV LG webOS (criada no construtor; a página TV usa daqui). Ligação: g04.</summary>
+    public TvController Tv { get; private set; } = null!;
 
     /// <summary>Pareamentos salvos. Null se o armazenamento não pôde ser aberto.</summary>
     public PairingStore? Store { get; }
@@ -207,6 +214,7 @@ public sealed class AppController
             return;
         }
 
+        Tv.Start(_platform);
         StartServices();
 
         if (Settings.CheckUpdatesOnStart)
@@ -216,6 +224,7 @@ public sealed class AppController
     /// <summary>Encerra serviços e sessões (usado ao sair do app).</summary>
     public async Task ShutdownAsync()
     {
+        await Tv.ShutdownAsync();
         await StopServicesAsync();
         try
         {
@@ -251,6 +260,7 @@ public sealed class AppController
 
         Settings.SecondarySide = side;
         SaveSettings();
+        Tv.SecondarySide = side;
 
         var session = _primarySession;
         if (session is null)
@@ -373,7 +383,7 @@ public sealed class AppController
     // ---------------- Menu lateral ----------------
 
     /// <summary>Ids reordenáveis do menu lateral, na ordem padrão.</summary>
-    public static IReadOnlyList<string> DefaultNavOrder { get; } = new[] { "connection", "devices", "transfers", "pairs" };
+    public static IReadOnlyList<string> DefaultNavOrder { get; } = new[] { "connection", "devices", "tv", "transfers", "pairs" };
 
     /// <summary>Ordem efetiva dos itens reordenáveis do menu (ids faltando ou desconhecidos voltam para a ordem padrão).</summary>
     public IReadOnlyList<string> NavOrder => NormalizeNavOrder(Settings.NavOrder);
