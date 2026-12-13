@@ -1,0 +1,84 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:s="using:ConnectDesktop.App.Services"
+             x:Class="ConnectDesktop.App.Views.PhoneView">
+  <UserControl.Styles>
+    <Style Selector="Border.row">
+      <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="16,14" />
+    </Style>
+    <Style Selector="TextBlock.rowTitle">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="TextBlock.code">
+      <Setter Property="FontSize" Value="44" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="FontFamily" Value="Consolas, Courier New, monospace" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <ScrollViewer>
+    <StackPanel Spacing="16" Margin="0,0,8,0">
+
+      <StackPanel Spacing="4">
+        <TextBlock Text="{s:Tr phone.title}" Classes="heading" />
+        <TextBlock Text="{s:Tr phone.subtitle}" Classes="muted" TextWrapping="Wrap" />
+      </StackPanel>
+
+      <!-- Ligar o visualizador -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Path Classes="icon accent" Data="{StaticResource IconPhone}" VerticalAlignment="Center" />
+            <TextBlock Text="{s:Tr phone.card.title}" Classes="title" VerticalAlignment="Center" />
+          </StackPanel>
+          <ToggleSwitch x:Name="EnableSwitch" Content="{s:Tr phone.enable}" />
+          <TextBlock x:Name="ErrorLabel" TextWrapping="Wrap" FontWeight="SemiBold"
+                     Foreground="{DynamicResource StatusErrorBrush}" IsVisible="False" />
+
+          <StackPanel x:Name="OnPanel" Spacing="14" IsVisible="False">
+            <Grid ColumnDefinitions="Auto,*">
+              <Border Grid.Column="0" Background="White" Padding="10" CornerRadius="12">
+                <Image x:Name="QrImage" Width="240" Height="240" Stretch="Uniform" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="8" Margin="20,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="{s:Tr phone.url.label}" Classes="muted" />
+                <SelectableTextBlock x:Name="UrlText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <StackPanel x:Name="OtherUrlsPanel" Spacing="4" />
+                <TextBlock Text="{s:Tr phone.qr.hint}" Classes="muted" TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+
+            <StackPanel Spacing="6">
+              <TextBlock Text="{s:Tr phone.code.title}" Classes="title" />
+              <TextBlock x:Name="CodeText" Classes="code" />
+              <TextBlock Text="{s:Tr phone.code.hint}" Classes="muted" TextWrapping="Wrap" />
+              <Button x:Name="RegenerateButton" Classes="tile" HorizontalAlignment="Left" MinWidth="160"
+                      Content="{s:Tr phone.code.regenerate}" />
+            </StackPanel>
+
+            <TextBlock x:Name="ConnectedText" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+            <TextBlock Text="{s:Tr phone.firewall}" Classes="muted" TextWrapping="Wrap" />
+            <TextBlock Text="{s:Tr phone.ios}" Classes="muted" TextWrapping="Wrap" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Celulares autorizados -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{s:Tr phone.devices.title}" Classes="title" />
+          <StackPanel x:Name="DevicesList" Spacing="8" />
+          <TextBlock x:Name="DevicesEmptyText" Text="{s:Tr phone.devices.empty}" Classes="muted" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -11,6 +11,7 @@ internal static class EsShell
         ["nav.connection"] = "Conexión",
         ["nav.devices"] = "Dispositivos",
         ["nav.tv"] = "TV",
+        ["nav.phone"] = "Celular",
         ["nav.transfers"] = "Transferencias",
         ["nav.saved_pairs"] = "Pares guardados",
         ["nav.settings"] = "Configuración",

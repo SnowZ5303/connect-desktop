@@ -105,6 +105,12 @@
                 <TextBlock Text="{s:Tr nav.tv}" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="NavPhone" Classes="nav" Tag="phone" Click="OnNavClick">
+              <StackPanel Orientation="Horizontal" Spacing="16">
+                <Path Classes="icon" Data="{StaticResource IconPhone}" />
+                <TextBlock Text="{s:Tr nav.phone}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="NavTransfers" Classes="nav" Tag="transfers" Click="OnNavClick">
               <StackPanel Orientation="Horizontal" Spacing="16">
                 <Path Classes="icon" Data="{StaticResource IconDownload}" />

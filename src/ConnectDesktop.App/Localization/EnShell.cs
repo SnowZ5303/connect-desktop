@@ -11,6 +11,7 @@ internal static class EnShell
         ["nav.connection"] = "Connection",
         ["nav.devices"] = "Devices",
         ["nav.tv"] = "TV",
+        ["nav.phone"] = "Phone",
         ["nav.transfers"] = "Transfers",
         ["nav.saved_pairs"] = "Saved pairs",
         ["nav.settings"] = "Settings",

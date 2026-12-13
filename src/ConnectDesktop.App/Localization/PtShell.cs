@@ -11,6 +11,7 @@ internal static class PtShell
         ["nav.connection"] = "Conexão",
         ["nav.devices"] = "Dispositivos",
         ["nav.tv"] = "TV",
+        ["nav.phone"] = "Celular",
         ["nav.transfers"] = "Transferências",
         ["nav.saved_pairs"] = "Pares salvos",
         ["nav.settings"] = "Configurações",

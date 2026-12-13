@@ -68,6 +68,15 @@ public sealed class AppSettings
     public bool TvEdgeEnabled { get; set; } = false;
     public string CastPreset { get; set; } = "1080p60";
 
+    // ---- v1.0.6 (celular) ----
+    /// <summary>Liga o servidor web do celular ao abrir o app.</summary>
+    public bool PhoneEnabled { get; set; } = false;
+    public int PhonePort { get; set; } = 8766;
+    /// <summary>Qualidade do vídeo do PC no celular (id de CastPreset).</summary>
+    public string PhonePreset { get; set; } = "1080p60";
+    /// <summary>Celulares autorizados (token só como hash SHA-256 em base64).</summary>
+    public List<PhoneDeviceRecord> PhoneDevices { get; set; } = new();
+
     /// <summary>Carrega de <paramref name="path"/> (padrão AppPaths.SettingsFile). Se não existir/corrompido, cria padrão
     /// (com DeviceId novo e DeviceName = MachineName) e salva. Nunca lança.</summary>
     public static AppSettings Load(string? path = null)
@@ -146,4 +155,15 @@ public sealed class AppSettings
 
     /// <param name="version">Versão do app ("1.0.4"), enviada no handshake.</param>
     public DeviceIdentity ToIdentity(string version = "") => new(DeviceId, DeviceName, version);
+}
+
+/// <summary>Celular autorizado a usar o visualizador web (v1.0.6).</summary>
+public sealed class PhoneDeviceRecord
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>SHA-256 do token, em base64.</summary>
+    public string TokenHash { get; set; } = "";
+    public DateTime AuthorizedAtUtc { get; set; }
+    public DateTime? LastSeenUtc { get; set; }
 }
