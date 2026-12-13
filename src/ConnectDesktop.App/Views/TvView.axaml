@@ -39,6 +39,7 @@
           </StackPanel>
           <TextBlock x:Name="CurrentTvText" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock x:Name="StateLabel" Classes="muted" TextWrapping="Wrap" />
+          <TextBlock x:Name="HintText" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
           <TextBlock x:Name="ErrorLabel" TextWrapping="Wrap" FontWeight="SemiBold"
                      Foreground="{DynamicResource StatusErrorBrush}" IsVisible="False" />
           <StackPanel Orientation="Horizontal" Spacing="10">
@@ -49,8 +50,34 @@
         </StackPanel>
       </Border>
 
+      <!-- TVs salvas -->
+      <Border x:Name="SavedCard" Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{s:Tr tv.saved.title}" Classes="title" />
+          <StackPanel x:Name="SavedList" Spacing="8" />
+          <TextBlock x:Name="SavedEmptyText" Text="{s:Tr tv.saved.empty}" Classes="muted" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <!-- Pareamento (aceitar o aviso na TV, ou digitar o código da Android TV) -->
+      <Border x:Name="PairCard" Classes="card" IsVisible="False">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{s:Tr tv.pair.title}" Classes="title" />
+          <TextBlock x:Name="PairWaitText" Text="{s:Tr tv.pair.waitTv}" TextWrapping="Wrap" />
+          <StackPanel x:Name="PairCodePanel" Spacing="12" IsVisible="False">
+            <TextBlock Text="{s:Tr tv.pair.codeHint}" Classes="muted" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox x:Name="PairCodeBox" Grid.Column="0" Classes="field" Margin="0,0,12,0" MaxLength="6"
+                       Watermark="{s:Tr tv.pair.codeWatermark}" />
+              <Button x:Name="PairConfirmButton" Grid.Column="1" Classes="primary" MinWidth="140"
+                      Content="{s:Tr tv.pair.confirm}" />
+            </Grid>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
       <!-- Mostrar a tela do PC na TV -->
-      <Border Classes="card">
+      <Border x:Name="CastCard" Classes="card">
         <StackPanel Spacing="12">
           <TextBlock Text="{s:Tr tv.cast.title}" Classes="title" />
           <StackPanel Orientation="Horizontal" Spacing="12">
@@ -144,7 +171,7 @@
       </Border>
 
       <!-- Touchpad -->
-      <Border Classes="card">
+      <Border x:Name="TouchCard" Classes="card">
         <StackPanel Spacing="12">
           <TextBlock Text="{s:Tr tv.touch.title}" Classes="title" />
           <TextBlock Text="{s:Tr tv.touch.hint}" Classes="muted" TextWrapping="Wrap" />
@@ -159,7 +186,7 @@
       </Border>
 
       <!-- Digitar na TV -->
-      <Border Classes="card">
+      <Border x:Name="TypeCard" Classes="card">
         <StackPanel Spacing="12">
           <TextBlock Text="{s:Tr tv.type.title}" Classes="title" />
           <TextBlock Text="{s:Tr tv.type.hint}" Classes="muted" TextWrapping="Wrap" />
@@ -176,33 +203,50 @@
         </StackPanel>
       </Border>
 
+      <!-- Aviso na TV -->
+      <Border x:Name="ToastCard" Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{s:Tr tv.toast.title}" Classes="title" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox x:Name="ToastBox" Grid.Column="0" Classes="field" Margin="0,0,12,0"
+                     Watermark="{s:Tr tv.toast.watermark}" />
+            <Button x:Name="ToastSendButton" Grid.Column="1" Classes="primary" MinWidth="140"
+                    Content="{s:Tr tv.toast.send}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
       <!-- Links e apps -->
-      <Border Classes="card">
+      <Border x:Name="LinksCard" Classes="card">
         <StackPanel Spacing="12">
           <TextBlock Text="{s:Tr tv.apps.title}" Classes="title" />
-          <Button x:Name="ClipboardOpenButton" Classes="tile" HorizontalAlignment="Left" MinWidth="260"
-                  Content="{s:Tr tv.apps.openClipboard}" />
-          <TextBlock x:Name="ClipboardNotice" Text="{s:Tr tv.apps.clipboardEmpty}" Classes="muted"
-                     TextWrapping="Wrap" IsVisible="False" />
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBox x:Name="UrlBox" Grid.Column="0" Classes="field" Margin="0,0,12,0"
-                     Watermark="{s:Tr tv.apps.urlWatermark}" />
-            <Button x:Name="OpenUrlButton" Grid.Column="1" Classes="primary" MinWidth="140"
-                    Content="{s:Tr tv.apps.open}" />
-          </Grid>
-          <StackPanel Orientation="Horizontal" Spacing="10">
-            <Button x:Name="YouTubeButton" Classes="tile" MinWidth="130" Content="{s:Tr tv.apps.youtube}" />
-            <Button x:Name="NetflixButton" Classes="tile" MinWidth="130" Content="{s:Tr tv.apps.netflix}" />
-            <Button x:Name="BrowserButton" Classes="tile" MinWidth="130" Content="{s:Tr tv.apps.browser}" />
-            <Button x:Name="LoadAppsButton" Classes="tile" MinWidth="150" Content="{s:Tr tv.apps.load}" />
+          <StackPanel x:Name="OpenUrlPanel" Spacing="12">
+            <Button x:Name="ClipboardOpenButton" Classes="tile" HorizontalAlignment="Left" MinWidth="260"
+                    Content="{s:Tr tv.apps.openClipboard}" />
+            <TextBlock x:Name="ClipboardNotice" Text="{s:Tr tv.apps.clipboardEmpty}" Classes="muted"
+                       TextWrapping="Wrap" IsVisible="False" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox x:Name="UrlBox" Grid.Column="0" Classes="field" Margin="0,0,12,0"
+                       Watermark="{s:Tr tv.apps.urlWatermark}" />
+              <Button x:Name="OpenUrlButton" Grid.Column="1" Classes="primary" MinWidth="140"
+                      Content="{s:Tr tv.apps.open}" />
+            </Grid>
           </StackPanel>
-          <StackPanel x:Name="AppsList" Spacing="8" />
-          <TextBlock x:Name="AppsEmptyText" Text="{s:Tr tv.apps.empty}" Classes="muted" IsVisible="False" />
+          <StackPanel x:Name="AppsPanel" Spacing="12">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Button x:Name="YouTubeButton" Classes="tile" MinWidth="130" Content="{s:Tr tv.apps.youtube}" />
+              <Button x:Name="NetflixButton" Classes="tile" MinWidth="130" Content="{s:Tr tv.apps.netflix}" />
+              <Button x:Name="BrowserButton" Classes="tile" MinWidth="130" Content="{s:Tr tv.apps.browser}" />
+              <Button x:Name="LoadAppsButton" Classes="tile" MinWidth="150" Content="{s:Tr tv.apps.load}" />
+            </StackPanel>
+            <StackPanel x:Name="AppsList" Spacing="8" />
+            <TextBlock x:Name="AppsEmptyText" Text="{s:Tr tv.apps.empty}" Classes="muted" IsVisible="False" />
+          </StackPanel>
         </StackPanel>
       </Border>
 
       <!-- Mouse e teclado do PC na TV -->
-      <Border Classes="card">
+      <Border x:Name="EdgeCard" Classes="card">
         <StackPanel Spacing="12">
           <TextBlock Text="{s:Tr tv.share.title}" Classes="title" />
           <CheckBox x:Name="EdgeCheck" Content="{s:Tr tv.share.enable}" />

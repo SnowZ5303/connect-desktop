@@ -19,6 +19,9 @@ public sealed class TvEdgeSessionTests
     /// <summary>Cliente da TV falso: só registra as chamadas.</summary>
     private sealed class FakeTv : ILgTvClient
     {
+        public TvBrand Brand => TvBrand.LgWebOs;
+        public TvCapabilities Capabilities => TvCapabilities.Pointer | TvCapabilities.Remote;
+        public Task<bool> SubmitPairingCodeAsync(string code) => Task.FromResult(false);
         public readonly List<(int Dx, int Dy)> Moves = new();
         public readonly List<(int Dx, int Dy)> Scrolls = new();
         public readonly List<TvButton> Buttons = new();

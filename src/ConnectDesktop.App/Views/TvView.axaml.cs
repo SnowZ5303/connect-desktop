@@ -6,13 +6,14 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using ConnectDesktop.App.Services;
 using ConnectDesktop.Core.Layout;
+using ConnectDesktop.Core.Settings;
 using ConnectDesktop.Core.Tv;
 
 namespace ConnectDesktop.App.Views;
 
 /// <summary>
-/// Tela "TV": conexão com a TV LG webOS, controle remoto, touchpad, digitação, links/apps e
-/// mouse e teclado do PC na TV pela borda da tela.
+/// Tela "TV": conexão com TVs de várias marcas (LG webOS, Samsung, Android TV, Roku), controle remoto, touchpad,
+/// digitação, links/apps e mouse e teclado do PC na TV pela borda da tela. Cada recurso aparece só se a TV tiver a capacidade.
 /// </summary>
 public partial class TvView : UserControl
 {
@@ -31,7 +32,7 @@ public partial class TvView : UserControl
     private TvScreenWindow? _screenWindow;
 
     private static TvController? Tv => App.Controller?.Tv;
-    private static ILgTvClient? Client => Tv?.Client;
+    private static ITvClient? Client => Tv?.Client;
 
     public TvView()
     {
@@ -50,6 +51,10 @@ public partial class TvView : UserControl
         ScreenButton.Click += (_, _) => OpenScreenWindow();
         DisconnectButton.Click += async (_, _) => await RunTvAsync(tv => tv.DisconnectAsync());
         ForgetButton.Click += async (_, _) => await RunTvAsync(tv => tv.ForgetAsync());
+
+        PairConfirmButton.Click += async (_, _) => await SubmitPairingCodeAsync();
+        PairCodeBox.TextChanged += (_, _) => FilterPairingCode();
+        ToastSendButton.Click += async (_, _) => await SendToastAsync();
 
         VolumeUpButton.Click += async (_, _) => await RunClientAsync(c => c.VolumeUpAsync());
         VolumeDownButton.Click += async (_, _) => await RunClientAsync(c => c.VolumeDownAsync());
@@ -128,11 +133,16 @@ public partial class TvView : UserControl
         var state = tv?.State ?? TvConnectionState.Disconnected;
         var current = tv?.CurrentTv;
         var connected = state == TvConnectionState.Connected;
+        var caps = tv?.Capabilities ?? TvCapabilities.None;
 
         CurrentTvText.Text = current is null
             ? Loc.Instance["tv.current.none"]
             : Loc.Instance.Format("tv.current.info", current.Name, current.Host);
         StateLabel.Text = StateText(state);
+        var hint = BrandHint(tv?.Client?.Brand);
+        HintText.Text = hint ?? string.Empty;
+        HintText.IsVisible = hint is not null;
+        ScreenButton.IsVisible = caps.HasFlag(TvCapabilities.ScreenCapture);
         ScreenButton.IsEnabled = connected;
         DisconnectButton.IsEnabled = state != TvConnectionState.Disconnected;
         ForgetButton.IsEnabled = current is not null;
@@ -140,6 +150,9 @@ public partial class TvView : UserControl
         var error = tv?.ErrorText;
         ErrorLabel.Text = error ?? string.Empty;
         ErrorLabel.IsVisible = !string.IsNullOrEmpty(error);
+
+        RefreshPairing(tv, state);
+        RebuildSaved(tv);
 
         var scanning = tv?.IsScanning ?? false;
         ScanButton.IsEnabled = !scanning;
@@ -149,6 +162,16 @@ public partial class TvView : UserControl
         RemotePanel.IsEnabled = connected;
         RemoteNotice.IsVisible = !connected;
         MuteButton.Content = Loc.Instance[_muted ? "tv.remote.unmute" : "tv.remote.mute"];
+        TurnOffButton.IsVisible = caps.HasFlag(TvCapabilities.Power);
+
+        TouchCard.IsVisible = caps.HasFlag(TvCapabilities.Pointer);
+        EdgeCard.IsVisible = caps.HasFlag(TvCapabilities.Pointer);
+        TypeCard.IsVisible = caps.HasFlag(TvCapabilities.Text);
+        ToastCard.IsVisible = caps.HasFlag(TvCapabilities.Toast);
+        LinksCard.IsVisible = caps.HasFlag(TvCapabilities.OpenUrl) || caps.HasFlag(TvCapabilities.Apps);
+        OpenUrlPanel.IsVisible = caps.HasFlag(TvCapabilities.OpenUrl);
+        AppsPanel.IsVisible = caps.HasFlag(TvCapabilities.Apps);
+        CastCard.IsVisible = caps.HasFlag(TvCapabilities.CastScreen) && caps.HasFlag(TvCapabilities.OpenUrl);
 
         _loading = true;
         try
@@ -163,6 +186,16 @@ public partial class TvView : UserControl
         }
         OnTvText.IsVisible = tv?.IsOnTv ?? false;
         RefreshCast(tv);
+    }
+
+    /// <summary>Cartão de pareamento: aceitar o aviso na TV, ou digitar o código da Android TV.</summary>
+    private void RefreshPairing(TvController? tv, TvConnectionState state)
+    {
+        var needsCode = tv?.NeedsPairingCode ?? false;
+        var waiting = state == TvConnectionState.WaitingForPairing;
+        PairCard.IsVisible = needsCode || waiting;
+        PairWaitText.IsVisible = waiting;
+        PairCodePanel.IsVisible = needsCode;
     }
 
     /// <summary>Atualiza o cartão de transmissão: botão Iniciar/Parar, estatísticas e aviso sem FFmpeg.</summary>
@@ -190,8 +223,27 @@ public partial class TvView : UserControl
     {
         TvConnectionState.Connecting => Loc.Instance["tv.state.connecting"],
         TvConnectionState.WaitingForPairing => Loc.Instance["tv.state.pairing"],
+        TvConnectionState.WaitingForCode => Loc.Instance["tv.state.code"],
         TvConnectionState.Connected => Loc.Instance["tv.state.connected"],
         _ => Loc.Instance["tv.state.disconnected"]
+    };
+
+    /// <summary>Dica da marca (null se a marca não precisa de dica).</summary>
+    private static string? BrandHint(TvBrand? brand) => brand switch
+    {
+        TvBrand.SamsungTizen => Loc.Instance["tv.hint.samsung"],
+        TvBrand.AndroidTv => Loc.Instance["tv.hint.android"],
+        TvBrand.Roku => Loc.Instance["tv.hint.roku"],
+        _ => null
+    };
+
+    /// <summary>Nome legível da marca.</summary>
+    private static string BrandName(TvBrand brand) => brand switch
+    {
+        TvBrand.SamsungTizen => Loc.Instance["tv.brand.samsung"],
+        TvBrand.AndroidTv => Loc.Instance["tv.brand.android"],
+        TvBrand.Roku => Loc.Instance["tv.brand.roku"],
+        _ => Loc.Instance["tv.brand.lg"]
     };
 
     /// <summary>Lista as TVs achadas pela busca, com o botão Conectar em cada uma.</summary>
@@ -201,7 +253,7 @@ public partial class TvView : UserControl
         foreach (var info in found)
         {
             var name = new TextBlock { Text = info.Name, Classes = { "rowTitle" } };
-            var host = new TextBlock { Text = info.Host, Classes = { "muted" } };
+            var host = new TextBlock { Text = $"{BrandName(info.Brand)} · {info.Host}", Classes = { "muted" } };
             var text = new StackPanel { Spacing = 4 };
             text.Children.Add(name);
             text.Children.Add(host);
@@ -222,6 +274,98 @@ public partial class TvView : UserControl
             FoundList.Children.Add(new Border { Classes = { "row" }, Child = grid });
         }
         FoundEmptyText.IsVisible = found.Count == 0;
+    }
+
+    /// <summary>Lista as TVs salvas, com Usar (troca de TV) e Esquecer em cada uma.</summary>
+    private void RebuildSaved(TvController? tv)
+    {
+        SavedList.Children.Clear();
+        var saved = tv?.SavedTvs ?? Array.Empty<SavedTv>();
+        var active = tv?.ActiveTvHost ?? string.Empty;
+        foreach (var item in saved)
+        {
+            var host = item.Host;
+            var isActive = host == active;
+
+            var title = new TextBlock
+            {
+                Text = string.IsNullOrEmpty(item.Name) ? host : item.Name,
+                Classes = { "rowTitle" }
+            };
+            var info = new TextBlock
+            {
+                Text = isActive
+                    ? $"{BrandName(item.Brand)} · {host} · {Loc.Instance["tv.saved.active"]}"
+                    : $"{BrandName(item.Brand)} · {host}",
+                Classes = { "muted" }
+            };
+            var text = new StackPanel { Spacing = 4 };
+            text.Children.Add(title);
+            text.Children.Add(info);
+
+            var use = new Button
+            {
+                Content = Loc.Instance["tv.saved.use"],
+                Classes = { "primary" },
+                IsEnabled = !isActive,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            use.Click += async (_, _) => await RunTvAsync(t => t.SwitchToAsync(host));
+
+            var forget = new Button
+            {
+                Content = Loc.Instance["tv.saved.forget"],
+                Classes = { "tile" },
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            forget.Click += async (_, _) => await RunTvAsync(t => t.ForgetAsync(host));
+
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+            buttons.Children.Add(use);
+            buttons.Children.Add(forget);
+
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            grid.Children.Add(text);
+            Grid.SetColumn(buttons, 1);
+            grid.Children.Add(buttons);
+
+            SavedList.Children.Add(new Border { Classes = { "row" }, Child = grid });
+        }
+        SavedEmptyText.IsVisible = saved.Count == 0;
+    }
+
+    // ---------------- Pareamento (código da Android TV) ----------------
+
+    /// <summary>Mantém só hexadecimal (0-9, A-F), em maiúsculas, com no máximo 6 caracteres.</summary>
+    private void FilterPairingCode()
+    {
+        var text = PairCodeBox.Text ?? string.Empty;
+        var clean = new string(text.ToUpperInvariant().Where(c => Uri.IsHexDigit(c)).Take(6).ToArray());
+        if (clean != text)
+            PairCodeBox.Text = clean;
+    }
+
+    private async Task SubmitPairingCodeAsync()
+    {
+        var code = (PairCodeBox.Text ?? string.Empty).Trim().ToUpperInvariant();
+        if (code.Length != 6)
+            return;
+
+        await RunTvAsync(tv => tv.SubmitPairingCodeAsync(code));
+        if (Tv?.NeedsPairingCode != true)
+            PairCodeBox.Text = string.Empty;
+    }
+
+    // ---------------- Aviso na TV ----------------
+
+    private async Task SendToastAsync()
+    {
+        var text = (ToastBox.Text ?? string.Empty).Trim();
+        if (text.Length == 0)
+            return;
+
+        await RunClientAsync(c => c.ShowToastAsync(text));
+        ToastBox.Text = string.Empty;
     }
 
     // ---------------- Idioma do seletor de borda ----------------
@@ -539,7 +683,7 @@ public partial class TvView : UserControl
         }
 
         Refresh();
-        if (!accepted)
+        if (!accepted && string.IsNullOrEmpty(tv.ErrorText))
         {
             ErrorLabel.Text = Loc.Instance["tv.err.side_conflict"];
             ErrorLabel.IsVisible = true;
@@ -566,7 +710,7 @@ public partial class TvView : UserControl
     }
 
     /// <summary>Executa um comando do cliente da TV sem deixar a exceção derrubar a UI.</summary>
-    private static async Task RunClientAsync(Func<ILgTvClient, Task> action)
+    private static async Task RunClientAsync(Func<ITvClient, Task> action)
     {
         var client = Client;
         if (client is null)

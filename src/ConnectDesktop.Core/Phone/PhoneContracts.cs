@@ -82,7 +82,7 @@ public interface IPhoneActions
     /// <summary>Digita texto Unicode (no Windows: SendInput com KEYEVENTF_UNICODE).</summary>
     void TypeText(string text);
     /// <summary>Cliente da TV se estiver conectada; senão null.</summary>
-    ILgTvClient? Tv { get; }
+    ITvClient? Tv { get; }
     string? TvName { get; }
     /// <summary>Dispara quando a TV conecta/desconecta.</summary>
     event Action? TvChanged;

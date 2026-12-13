@@ -216,7 +216,7 @@ public sealed class PhoneServerTests
     {
         public ConcurrentQueue<string> Calls { get; } = new();
         public ScreenBounds DesktopBounds => new(0, 0, 1920, 1080);
-        public ILgTvClient? Tv => null;
+        public ITvClient? Tv => null;
         public string? TvName => null;
 
         public event Action? TvChanged

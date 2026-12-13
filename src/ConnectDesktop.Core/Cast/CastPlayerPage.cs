@@ -62,17 +62,28 @@ function pump() {
   try { sb.appendBuffer(b); } catch (e) { }
 }
 
+// Controle de atraso a cada 100 ms: alvo de 50 ms de atraso.
+var lag = 0;
 setInterval(function () {
   if (!sb || !v.buffered.length) return;
-  var end = v.buffered.end(v.buffered.length - 1), lag = end - v.currentTime;
-  if (lag > 2.0) { v.currentTime = end - 0.3; }
-  else if (lag > 0.4) { v.playbackRate = 1.15; }
-  else if (lag > 0.2) { v.playbackRate = 1.05; }
+  var end = v.buffered.end(v.buffered.length - 1);
+  lag = end - v.currentTime;
+  if (lag > 0.5) { v.currentTime = end - 0.05; }
+  else if (lag > 0.12) { v.playbackRate = 1.25; }
+  else if (lag > 0.06) { v.playbackRate = 1.1; }
   else { v.playbackRate = 1.0; }
   if (v.paused) {
     var p = v.play();
     if (p && p.catch) p.catch(function () { });
   }
+  var start = v.buffered.start(0);
+  if (v.currentTime - start > 3 && !sb.updating) {
+    try { sb.remove(start, v.currentTime - 1); } catch (e) { }
+  }
+}, 100);
+
+// Estatísticas a cada 1 s.
+setInterval(function () {
   var now = performance.now(), tf = v.webkitDecodedFrameCount || 0, df = v.webkitDroppedFrameCount || 0;
   var fps = (tf - frames) * 1000 / (now - last);
   frames = tf;
@@ -88,9 +99,6 @@ setInterval(function () {
         height: v.videoHeight
       }));
     } catch (e) { }
-  }
-  if (v.buffered.start(0) < v.currentTime - 10) {
-    try { if (!sb.updating) sb.remove(0, v.currentTime - 5); } catch (e) { }
   }
 }, 1000);
 

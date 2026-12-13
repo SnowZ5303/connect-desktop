@@ -23,7 +23,7 @@ public sealed class TvEdgeSession : ITvEdgeSession
 
     private readonly IInputCapture _capture;
     private readonly IScreenInfo _screen;
-    private readonly ILgTvClient _tv;
+    private readonly ITvClient _tv;
     private readonly object _lock = new();
     private readonly HashSet<MouseButton> _heldButtons = new();
 
@@ -38,7 +38,7 @@ public sealed class TvEdgeSession : ITvEdgeSession
     private bool _started;
     private bool _disposed;
 
-    public TvEdgeSession(IInputCapture capture, IScreenInfo screen, ILgTvClient tv, ScreenSide side)
+    public TvEdgeSession(IInputCapture capture, IScreenInfo screen, ITvClient tv, ScreenSide side)
     {
         _capture = capture;
         _screen = screen;

@@ -43,6 +43,8 @@ header button.icon{min-height:44px;padding:8px 12px;font-size:14px}
 #pcView,#tvView{flex:1;min-height:0;display:flex;flex-direction:column}
 .stage{position:relative;flex:1;min-height:0;background:#000}
 #video{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;background:#000}
+#pcCanvas{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;background:#000}
+.lat{position:absolute;right:6px;top:6px;z-index:2;background:rgba(0,0,0,.45);color:#9fe3a8;font:12px/1 system-ui,-apple-system,sans-serif;padding:4px 7px;border-radius:8px;min-width:12px;min-height:12px}
 #touch{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .over{position:absolute;left:0;right:0;top:40%;text-align:center;padding:16px;color:#ffd27a;pointer-events:none;font-size:16px}
 .bar{display:flex;flex-wrap:wrap;gap:8px;padding:8px;background:#0f151d;flex:0 0 auto}
@@ -86,7 +88,9 @@ header button.icon{min-height:44px;padding:8px 12px;font-size:14px}
   <div id="pcView">
     <div class="stage">
       <video id="video" muted playsinline autoplay></video>
+      <canvas id="pcCanvas" class="hidden"></canvas>
       <div id="touch"></div>
+      <div id="lat" class="lat hidden" title="Atraso do vídeo (toque para alternar)"><span id="latTxt"></span></div>
       <div id="pcMsg" class="over hidden"></div>
     </div>
     <div class="bar">
@@ -168,7 +172,12 @@ header button.icon{min-height:44px;padding:8px 12px;font-size:14px}
   var ctl = null, ctlTimer = 0;
   var tvWs = null, tvTimer = 0, tvPrevUrl = '';
   var video = document.getElementById('video');
+  var pcCanvas = document.getElementById('pcCanvas'), pcCtx = pcCanvas.getContext('2d');
   var pcWs = null, pcTimer = 0, ms = null, sb = null, pcQ = [], pcBlobUrl = '';
+  var wcActive = false, wcBroken = false, wcDec = null, wcBuf = null, wcPos = 0, wcAvcC = null, wcLenSize = 4;
+  var wcWaitKey = true, wcRecovering = false, wcLastTs = 0, wcLastRecv = 0, wcInterval = 16.7;
+  var wcRecvAt = {}, wcRecvQ = [], wcPending = null, wcRaf = 0, wcLat = [], wcDrawn = 0, wcDropped = 0;
+  var latOn = true;
   var pcStalls = 0, pcFrames = 0, pcLast = performance.now();
   var mmsStreaming = true; // false enquanto o ManagedMediaSource (iOS) pede para pausar o append
 
@@ -349,6 +358,10 @@ header button.icon{min-height:44px;padding:8px 12px;font-size:14px}
   }
   function startPc() {
     closePc();
+    if (canWebCodecs()) { startWc(); return; }
+    startMse();
+  }
+  function startMse() {
     var MS = window.ManagedMediaSource || window.MediaSource;
     if (!MS) { noVideo(); return; }
     video.classList.remove('hidden');
@@ -396,6 +409,7 @@ header button.icon{min-height:44px;padding:8px 12px;font-size:14px}
     pcWs = ws;
     ws.onmessage = function (e) {
       if (typeof e.data === 'string') return;
+      if (wcActive) { wcFeed(e.data); return; }
       pcQ.push(e.data);
       pump();
     };
@@ -413,6 +427,9 @@ header button.icon{min-height:44px;padding:8px 12px;font-size:14px}
     ms = null;
     sb = null;
     pcQ = [];
+    wcReset();
+    pcCanvas.classList.add('hidden');
+    $('lat').classList.add('hidden');
   }
   function pump() {
     if (!sb || sb.updating || !pcQ.length || !mmsStreaming) return;
@@ -429,6 +446,7 @@ header button.icon{min-height:44px;padding:8px 12px;font-size:14px}
   video.addEventListener('waiting', function () { pcStalls++; });
   // Controle de atraso (igual ao CastPlayerPage) e estatísticas a cada 1 s.
   setInterval(function () {
+    if (wcActive) { wcStats(); return; }
     var lag = 0;
     if (sb && video.buffered.length) {
       var end = video.buffered.end(video.buffered.length - 1);
@@ -462,6 +480,232 @@ header button.icon{min-height:44px;padding:8px 12px;font-size:14px}
       } catch (e) { }
     }
   }, 1000);
+
+  // ---------- Vídeo do PC com WebCodecs (baixa latência) ----------
+  // O /ws/pc envia o fMP4 em pedaços de tamanho qualquer: junta os bytes, separa as caixas e
+  // decodifica cada mdat (um quadro AVCC). Sem WebCodecs, ou se o decoder falhar duas vezes, usa o MSE.
+  function canWebCodecs() {
+    return !wcBroken && 'VideoDecoder' in window && 'EncodedVideoChunk' in window;
+  }
+  function be32(u, p) { return u[p] * 16777216 + (u[p + 1] << 16) + (u[p + 2] << 8) + u[p + 3]; }
+  function str4(u, p) { return String.fromCharCode(u[p], u[p + 1], u[p + 2], u[p + 3]); }
+  function hex2(n) { return ('0' + n.toString(16)).slice(-2).toUpperCase(); }
+  // Acha a caixa "type" entre s e e (conteúdo da caixa pai). Devolve {s, e} do conteúdo ou null.
+  function findBox(u, s, e, type) {
+    var p = s, size, hdr;
+    while (p + 8 <= e) {
+      size = be32(u, p);
+      hdr = 8;
+      if (size === 1) { size = be32(u, p + 8) * 4294967296 + be32(u, p + 12); hdr = 16; }
+      if (size < hdr || p + size > e) return null;
+      if (str4(u, p + 4) === type) return { s: p + hdr, e: p + size };
+      p += size;
+    }
+    return null;
+  }
+  // moov > trak > mdia > minf > stbl > stsd > avc1 > avcC. Devolve o avcC (sem cabeçalho) ou null.
+  function findAvcC(moov, hdr) {
+    var trak = findBox(moov, hdr, moov.length, 'trak');
+    var mdia = trak && findBox(moov, trak.s, trak.e, 'mdia');
+    var minf = mdia && findBox(moov, mdia.s, mdia.e, 'minf');
+    var stbl = minf && findBox(moov, minf.s, minf.e, 'stbl');
+    var stsd = stbl && findBox(moov, stbl.s, stbl.e, 'stsd');
+    var avc1 = stsd && findBox(moov, stsd.s + 8, stsd.e, 'avc1');
+    var avcC = avc1 && findBox(moov, avc1.s + 78, avc1.e, 'avcC');
+    return avcC ? moov.slice(avcC.s, avcC.e) : null;
+  }
+  // Amostra AVCC: procura um NAL do tipo 5 (IDR).
+  function wcIsKey(d) {
+    var p = 0, n, k;
+    while (p + wcLenSize <= d.length) {
+      n = 0;
+      for (k = 0; k < wcLenSize; k++) n = n * 256 + d[p + k];
+      p += wcLenSize;
+      if (p >= d.length) break;
+      if ((d[p] & 31) === 5) return true;
+      p += n;
+    }
+    return false;
+  }
+  function wcConfig(avcC) {
+    return {
+      codec: 'avc1.' + hex2(avcC[1]) + hex2(avcC[2]) + hex2(avcC[3]),
+      description: avcC,
+      optimizeForLatency: true,
+      hardwareAcceleration: 'prefer-hardware'
+    };
+  }
+  function startWc() {
+    wcActive = true;
+    pcLast = performance.now();
+    showPcMsg('');
+    video.classList.add('hidden');
+    pcCanvas.classList.remove('hidden');
+    $('lat').classList.remove('hidden');
+    connectPc();
+  }
+  function wcReset() {
+    var d = wcDec;
+    wcDec = null;
+    if (d) { try { d.close(); } catch (e) { } }
+    if (wcPending) { wcPending.frame.close(); wcPending = null; }
+    if (wcRaf) { cancelAnimationFrame(wcRaf); wcRaf = 0; }
+    wcActive = false;
+    wcBuf = null;
+    wcPos = 0;
+    wcAvcC = null;
+    wcWaitKey = true;
+    wcRecovering = false;
+    wcLastTs = 0;
+    wcLastRecv = 0;
+    wcRecvAt = {};
+    wcRecvQ = [];
+    wcLat = [];
+    wcDrawn = 0;
+    wcDropped = 0;
+  }
+  function wcFallback() {
+    wcBroken = true;
+    closePc();
+    startPc();
+  }
+  function wcError() {
+    wcDec = null;     // depois de um erro o decoder fica fechado
+    wcWaitKey = true;  // reconfigura no próximo key
+    if (wcRecovering) { wcFallback(); return; }
+    wcRecovering = true;
+  }
+  function wcOpen() {
+    var dec = null;
+    try {
+      dec = new VideoDecoder({
+        output: function (frame) { wcOnFrame(dec, frame); },
+        error: function () { if (dec === wcDec) wcError(); }
+      });
+      dec.configure(wcConfig(wcAvcC));
+      wcDec = dec;
+    } catch (e) {
+      if (dec) { try { dec.close(); } catch (x) { } }
+      wcError();
+    }
+  }
+  function wcOnFrame(dec, frame) {
+    if (dec !== wcDec || !wcActive) { frame.close(); return; }
+    wcRecovering = false;
+    var t0 = wcRecvAt[frame.timestamp];
+    if (t0 !== undefined) delete wcRecvAt[frame.timestamp];
+    // Fila = quadros ainda no decoder x intervalo médio entre quadros recebidos.
+    var q = dec.decodeQueueSize * wcInterval;
+    if (wcPending) wcPending.frame.close();
+    wcPending = { frame: frame, t0: t0 === undefined ? performance.now() : t0, q: q };
+    if (!wcRaf) wcRaf = requestAnimationFrame(wcDraw);
+  }
+  // Desenha só o quadro mais recente, no próximo frame da tela.
+  function wcDraw() {
+    wcRaf = 0;
+    var p = wcPending;
+    wcPending = null;
+    if (!p) return;
+    var f = p.frame;
+    try {
+      if (pcCanvas.width !== f.displayWidth || pcCanvas.height !== f.displayHeight) {
+        pcCanvas.width = f.displayWidth;
+        pcCanvas.height = f.displayHeight;
+      }
+      pcCtx.drawImage(f, 0, 0, pcCanvas.width, pcCanvas.height);
+    } catch (e) { }
+    f.close();
+    wcDrawn++;
+    wcLat.push(performance.now() - p.t0 + p.q);
+    if (wcLat.length > 240) wcLat.shift();
+  }
+  function wcSample(data, key) {
+    var now = performance.now();
+    if (key) wcWaitKey = false;
+    if (key && !wcDec && wcAvcC) wcOpen();
+    if (!wcActive) return;
+    if (!wcDec || wcWaitKey) { wcDropped++; return; }
+    if (!key && wcDec.decodeQueueSize > 2) { wcWaitKey = true; wcDropped++; return; }
+    if (wcLastRecv) wcInterval = wcInterval * 0.9 + Math.min(now - wcLastRecv, 100) * 0.1;
+    wcLastRecv = now;
+    var ts = Math.max(Math.round(now * 1000), wcLastTs + 1);
+    wcLastTs = ts;
+    wcRecvAt[ts] = now;
+    wcRecvQ.push(ts);
+    if (wcRecvQ.length > 64) delete wcRecvAt[wcRecvQ.shift()];
+    try {
+      wcDec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: ts, data: data }));
+    } catch (e) {
+      wcError();
+    }
+  }
+  function wcBox(type, box, hdr) {
+    if (type === 'moov') {
+      var avcC = findAvcC(box, hdr);
+      if (avcC && avcC.length > 4) { wcAvcC = avcC; wcLenSize = (avcC[4] & 3) + 1; }
+    } else if (type === 'mdat') {
+      if (!wcAvcC) return;
+      var data = box.subarray(hdr);
+      wcSample(data, wcIsKey(data));
+    }
+  }
+  // Junta o pedaço recebido ao que sobrou e separa as caixas completas.
+  function wcFeed(buf) {
+    if (!wcActive) return;
+    var add = new Uint8Array(buf);
+    var rest = wcBuf ? wcBuf.length - wcPos : 0;
+    var nb = new Uint8Array(rest + add.length);
+    if (rest) nb.set(wcBuf.subarray(wcPos), 0);
+    nb.set(add, rest);
+    wcBuf = nb;
+    wcPos = 0;
+    for (;;) {
+      var n = wcBuf.length - wcPos;
+      if (n < 8) break;
+      var size = be32(wcBuf, wcPos), hdr = 8;
+      if (size === 1) {
+        if (n < 16) break;
+        size = be32(wcBuf, wcPos + 8) * 4294967296 + be32(wcBuf, wcPos + 12);
+        hdr = 16;
+      }
+      if (size < hdr) {
+        // Fluxo fora de formato: fecha a conexão; a reconexão recomeça do init.
+        wcBuf = null;
+        wcPos = 0;
+        if (pcWs) { try { pcWs.close(); } catch (e) { } }
+        return;
+      }
+      if (n < size) break;
+      var type = str4(wcBuf, wcPos + 4);
+      wcBox(type, wcBuf.subarray(wcPos, wcPos + size), hdr);
+      wcPos += size;
+    }
+  }
+  function wcStats() {
+    var now = performance.now(), qps = wcDrawn * 1000 / Math.max(1, now - pcLast), avg = 0, i;
+    for (i = 0; i < wcLat.length; i++) avg += wcLat[i];
+    avg = wcLat.length ? avg / wcLat.length : 0;
+    pcLast = now;
+    wcDrawn = 0;
+    wcLat = [];
+    $('latTxt').textContent = Math.round(avg) + ' ms · ' + Math.round(qps) + ' qps';
+    if (pcWs && pcWs.readyState === 1) {
+      try {
+        pcWs.send(JSON.stringify({
+          fps: Math.round(qps),
+          bufferMs: Math.round(avg),
+          dropped: wcDropped,
+          stalls: pcStalls,
+          width: pcCanvas.width,
+          height: pcCanvas.height
+        }));
+      } catch (e) { }
+    }
+  }
+  $('lat').addEventListener('click', function () {
+    latOn = !latOn;
+    $('latTxt').classList.toggle('hidden', !latOn);
+  });
 
   // ---------- Tela da TV (/ws/tv, JPEG) ----------
   function openTv() {
@@ -511,7 +755,8 @@ header button.icon{min-height:44px;padding:8px 12px;font-size:14px}
   function normVideo(cx, cy) {
     var r = $('touch').getBoundingClientRect();
     if (!r.width || !r.height) return { x: 0.5, y: 0.5 };
-    var vw = video.videoWidth || r.width, vh = video.videoHeight || r.height;
+    var vw = (wcActive ? pcCanvas.width : video.videoWidth) || r.width;
+    var vh = (wcActive ? pcCanvas.height : video.videoHeight) || r.height;
     var s = Math.min(r.width / vw, r.height / vh), dw = vw * s, dh = vh * s;
     var ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2;
     return { x: clamp((cx - ox) / dw), y: clamp((cy - oy) / dh) };

@@ -7,11 +7,13 @@ using ConnectDesktop.Core.Layout;
 using ConnectDesktop.Core.Platform;
 using ConnectDesktop.Core.Settings;
 using ConnectDesktop.Core.Tv;
+using ConnectDesktop.Core.Tv.AndroidTv;
+using ConnectDesktop.Core.Tv.Samsung;
 
 namespace ConnectDesktop.App.Services;
 
 /// <summary>
-/// Liga a interface à TV LG webOS: descoberta, conexão/pareamento, comandos e a sessão de mouse pela borda.
+/// Liga a interface às TVs (LG webOS, Samsung, Android TV e Roku): descoberta, conexão/pareamento, comandos e a sessão de mouse pela borda.
 /// Os eventos são sempre disparados na thread da UI (Dispatcher.UIThread.Post).
 /// Nenhum método público lança: erros vão para o Log e para <see cref="ErrorText"/> + <see cref="Changed"/>.
 /// </summary>
@@ -25,7 +27,7 @@ public sealed class TvController
     private readonly DispatcherTimer _reconnectTimer;
 
     private IPlatform? _platform;
-    private ILgTvClient? _client;
+    private ITvClient? _client;
     private Action<TvConnectionState>? _clientStateHandler;
     private ITvEdgeSession? _edgeSession;
     private IInputCapture? _edgeCapture;
@@ -41,21 +43,34 @@ public sealed class TvController
         _settings = settings;
         _saveSettings = saveSettings;
 
+        // Migração: a TV LG da versão anterior (TvHost/TvName/TvClientKey) vira a primeira TV salva, ativa.
+        if (_settings.Tvs.Count == 0 && !string.IsNullOrEmpty(_settings.TvHost))
+        {
+            _settings.Tvs.Add(new SavedTv
+            {
+                Host = _settings.TvHost,
+                Name = _settings.TvName,
+                Brand = TvBrand.LgWebOs,
+                Credential = _settings.TvClientKey
+            });
+            _settings.ActiveTvHost = _settings.TvHost;
+            _saveSettings();
+        }
+        SyncLegacy();
+
         _reconnectTimer = new DispatcherTimer { Interval = ReconnectInterval };
         _reconnectTimer.Tick += (_, _) => _ = ReconnectSavedAsync();
     }
 
-    /// <summary>Chamado pelo AppController.Start depois de criar a plataforma. Reconecta sozinho à TV salva (Settings.TvHost + TvClientKey).</summary>
+    /// <summary>Chamado pelo AppController.Start depois de criar a plataforma. Reconecta sozinho à TV ativa (com a credencial salva).</summary>
     public void Start(IPlatform platform)
     {
         if (_client is not null)
             return;
 
         _platform = platform;
-        var client = new LgTvClient();
-        _clientStateHandler = _ => Dispatcher.UIThread.Post(() => OnClientStateChanged());
-        client.StateChanged += _clientStateHandler;
-        _client = client;
+        if (!ReplaceClient(ActiveBrand(), out var failure))
+            _errorText = Loc.Instance.Format("tv.err.connect", failure ?? string.Empty);
 
         _reconnectTimer.Start();
         _ = ReconnectSavedAsync();
@@ -104,8 +119,20 @@ public sealed class TvController
 
     public TvConnectionState State => _client?.State ?? TvConnectionState.Disconnected;
 
-    /// <summary>TV salva/atual (null = nenhuma).</summary>
-    public TvInfo? CurrentTv => _client?.Tv ?? SavedTv();
+    /// <summary>TV atual (null = nenhuma).</summary>
+    public TvInfo? CurrentTv => _client?.Tv ?? ActiveInfo();
+
+    /// <summary>TVs salvas (qualquer marca), em ordem de cadastro.</summary>
+    public IReadOnlyList<SavedTv> SavedTvs => _settings.Tvs.ToList();
+
+    /// <summary>Host da TV ativa ("" = nenhuma).</summary>
+    public string ActiveTvHost => _settings.ActiveTvHost;
+
+    /// <summary>Capacidades da TV atual (None sem cliente).</summary>
+    public TvCapabilities Capabilities => _client?.Capabilities ?? TvCapabilities.None;
+
+    /// <summary>true quando a Android TV pede o código mostrado na tela da TV (chame SubmitPairingCodeAsync).</summary>
+    public bool NeedsPairingCode { get; private set; }
 
     /// <summary>Resultado da última varredura.</summary>
     public IReadOnlyList<TvInfo> FoundTvs => _foundTvs;
@@ -123,6 +150,25 @@ public sealed class TvController
 
     /// <summary>Qualquer mudança de estado (conexão, lista, erro, borda).</summary>
     public event Action? Changed;
+
+    /// <summary>
+    /// Cria o cliente da marca indicada (sem conectar). Não lança (o tratamento de NotSupportedException em
+    /// ReplaceClient fica para marcas futuras).
+    /// </summary>
+    public static ITvClient CreateClient(TvBrand brand)
+    {
+        switch (brand)
+        {
+            case TvBrand.SamsungTizen:
+                return new SamsungTvClient();
+            case TvBrand.AndroidTv:
+                return new AndroidTvClient();
+            case TvBrand.Roku:
+                return new RokuTvClient();
+            default:
+                return new LgTvClient();
+        }
+    }
 
     public async Task ScanAsync()
     {
@@ -144,7 +190,7 @@ public sealed class TvController
         RaiseChanged();
     }
 
-    /// <summary>Testa o IP; se responder, conecta (salvando TvHost/TvName e a client-key ao registrar).</summary>
+    /// <summary>Testa o IP (detecta a marca); se responder, conecta (salvando a TV e a credencial ao registrar).</summary>
     public async Task ConnectToAddressAsync(string host)
     {
         _manualDisconnect = false;
@@ -160,7 +206,7 @@ public sealed class TvController
 
         if (tv is null)
         {
-            _errorText = Loc.Instance.Format("tv.err.not_found", host);
+            _errorText = Loc.Instance.Format("tv.err.noTvFound", host);
             RaiseChanged();
             return;
         }
@@ -170,9 +216,7 @@ public sealed class TvController
 
     public async Task ConnectAsync(TvInfo tv)
     {
-        var client = _client;
-        // Já conectando (manual ou pelo timer): ignora a nova chamada.
-        if (client is null || _connecting)
+        if (_platform is null || _connecting)
             return;
 
         _manualDisconnect = false;
@@ -180,15 +224,42 @@ public sealed class TvController
         _connecting = true;
         RaiseChanged();
 
-        // A chave salva só vale para a mesma TV; outra TV pede pareamento de novo.
-        var savedKey = _settings.TvHost == tv.Host ? _settings.TvClientKey : null;
         try
         {
-            var newKey = await client.ConnectAsync(tv, string.IsNullOrEmpty(savedKey) ? null : savedKey);
-            _settings.TvHost = tv.Host;
-            _settings.TvName = tv.Name;
-            _settings.TvClientKey = newKey;
-            _saveSettings();
+            var client = _client;
+            if (client is null || client.Brand != tv.Brand)
+            {
+                if (!ReplaceClient(tv.Brand, out var failure))
+                {
+                    _errorText = Loc.Instance.Format("tv.err.connect", failure ?? string.Empty);
+                    RaiseChanged();
+                    return;
+                }
+                client = _client;
+            }
+            if (client is null)
+                return;
+
+            // A credencial salva só vale para a mesma TV e a mesma marca; outra TV pede pareamento de novo.
+            var saved = FindSaved(tv.Host);
+            var savedKey = saved is not null && saved.Brand == tv.Brand && !string.IsNullOrEmpty(saved.Credential)
+                ? saved.Credential
+                : null;
+
+            string newKey;
+            try
+            {
+                newKey = await client.ConnectAsync(tv, savedKey);
+            }
+            catch (Exception ex) when (savedKey is not null && tv.Brand == TvBrand.AndroidTv && IsTlsOrRefusal(ex))
+            {
+                // Credencial antiga recusada pela Android TV: apaga e pareia de novo uma vez.
+                Log.Error($"Credencial da TV {tv.Host} recusada; pareando de novo.", ex);
+                ClearCredential(tv.Host);
+                newKey = await client.ConnectAsync(tv, null);
+            }
+
+            SaveConnected(tv, newKey);
             _errorText = null;
         }
         catch (Exception ex)
@@ -205,6 +276,36 @@ public sealed class TvController
 
         EnsureEdgeSession();
         RaiseChanged();
+    }
+
+    /// <summary>Android TV: envia o código de 6 caracteres mostrado na TV. false (e ErrorText tv.err.badCode) se estiver errado. Nunca lança.</summary>
+    public async Task<bool> SubmitPairingCodeAsync(string code)
+    {
+        var client = _client;
+        if (client is null)
+            return false;
+
+        bool ok;
+        string? failure = null;
+        try
+        {
+            ok = await client.SubmitPairingCodeAsync(code);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao enviar o código de pareamento da TV.", ex);
+            ok = false;
+            failure = ex.Message;
+        }
+
+        if (ok)
+            _errorText = null;
+        else if (failure is not null)
+            _errorText = Loc.Instance.Format("tv.err.connect", failure);
+        else
+            _errorText = Loc.Instance["tv.err.badCode"];
+        RaiseChanged();
+        return ok;
     }
 
     public async Task DisconnectAsync()
@@ -229,23 +330,82 @@ public sealed class TvController
         RaiseChanged();
     }
 
-    /// <summary>Desconecta e apaga TvHost/TvName/TvClientKey.</summary>
-    public async Task ForgetAsync()
+    /// <summary>Conecta à TV salva com esse host (desconecta a atual antes). Nunca lança.</summary>
+    public async Task SwitchToAsync(string host)
     {
-        await StopCastAsync();
-        await DisconnectAsync();
+        var saved = FindSaved(host);
+        if (saved is null || _platform is null || _connecting)
+            return;
 
-        _settings.TvHost = "";
-        _settings.TvName = "";
-        _settings.TvClientKey = "";
-        _saveSettings();
-        _errorText = null;
+        // Impede que o timer de reconexão entre durante a troca (o ConnectAsync volta a liberar).
+        _manualDisconnect = true;
+        try
+        {
+            await StopCastAsync();
+            if (!ReplaceClient(saved.Brand, out var failure))
+            {
+                _errorText = Loc.Instance.Format("tv.err.connect", failure ?? string.Empty);
+                _manualDisconnect = false;
+                RaiseChanged();
+                return;
+            }
+            _settings.ActiveTvHost = saved.Host;
+            SyncLegacy();
+            _saveSettings();
+            _errorText = null;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao trocar de TV.", ex);
+        }
+        RaiseChanged();
+
+        var name = string.IsNullOrEmpty(saved.Name) ? saved.Host : saved.Name;
+        await ConnectAsync(new TvInfo(saved.Host, name, saved.Brand));
+    }
+
+    /// <summary>Esquece a TV ativa (igual a ForgetAsync(ActiveTvHost)).</summary>
+    public Task ForgetAsync() => ForgetAsync(_settings.ActiveTvHost);
+
+    /// <summary>Desconecta (se for a ativa) e apaga a TV salva com esse host. Se era a ativa, nenhuma fica ativa. Nunca lança.</summary>
+    public async Task ForgetAsync(string host)
+    {
+        try
+        {
+            var wasActive = !string.IsNullOrEmpty(host) && host == _settings.ActiveTvHost;
+            var saved = FindSaved(host);
+            if (saved is null && !wasActive)
+                return;
+
+            await StopCastAsync();
+            if (saved is not null)
+                _settings.Tvs.Remove(saved);
+
+            if (wasActive)
+            {
+                _settings.ActiveTvHost = string.Empty;
+                // Cliente novo (sem a TV antiga): o anterior é desconectado em segundo plano.
+                if (_client is not null)
+                    ReplaceClient(_client.Brand, out _);
+            }
+
+            SyncLegacy();
+            _saveSettings();
+            _errorText = null;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao esquecer a TV.", ex);
+        }
         RaiseChanged();
     }
 
-    /// <summary>Retorna false (e não muda nada) se <paramref name="side"/> == SecondarySide.</summary>
+    /// <summary>Retorna false (e não muda nada) se a TV não tem mouse (Pointer) ou se <paramref name="side"/> == SecondarySide.</summary>
     public bool SetEdge(bool enabled, ScreenSide side)
     {
+        if (!Capabilities.HasFlag(TvCapabilities.Pointer))
+            return false;
+
         if (side == SecondarySide)
         {
             _errorText = Loc.Instance["tv.err.side_conflict"];
@@ -266,7 +426,7 @@ public sealed class TvController
     }
 
     /// <summary>O cliente da TV para os comandos da página (null antes de Start).</summary>
-    public ILgTvClient? Client => _client;
+    public ITvClient? Client => _client;
 
     // ---------------- Transmissão da tela do PC para a TV ----------------
 
@@ -316,7 +476,7 @@ public sealed class TvController
 
     /// <summary>
     /// Liga o servidor de transmissão e manda a TV abrir a página do player no navegador.
-    /// Exige a TV conectada. Nunca lança: erros vão para <see cref="ErrorText"/> + <see cref="Changed"/>.
+    /// Exige a TV conectada e com CastScreen|OpenUrl. Nunca lança: erros vão para <see cref="ErrorText"/> + <see cref="Changed"/>.
     /// </summary>
     public async Task StartCastAsync()
     {
@@ -324,6 +484,14 @@ public sealed class TvController
         if (client is null || client.State != TvConnectionState.Connected)
         {
             _errorText = Loc.Instance["tv.cast.err.notConnected"];
+            RaiseChanged();
+            return;
+        }
+
+        const TvCapabilities castCapabilities = TvCapabilities.CastScreen | TvCapabilities.OpenUrl;
+        if (!client.Capabilities.HasFlag(castCapabilities))
+        {
+            _errorText = Loc.Instance["tv.cast.err.unsupported"];
             RaiseChanged();
             return;
         }
@@ -411,31 +579,115 @@ public sealed class TvController
 
     // ---------------- Privados ----------------
 
-    private TvInfo? SavedTv()
-        => string.IsNullOrEmpty(_settings.TvHost) ? null : new TvInfo(_settings.TvHost, _settings.TvName);
+    /// <summary>TV salva com esse host (null se não houver ou se o host for vazio).</summary>
+    private SavedTv? FindSaved(string host)
+        => string.IsNullOrEmpty(host) ? null : _settings.Tvs.FirstOrDefault(t => t.Host == host);
 
-    /// <summary>Tenta reconectar à TV salva (com a chave salva), em silêncio: não mexe em ErrorText.</summary>
+    /// <summary>TV ativa salva (null = nenhuma).</summary>
+    private SavedTv? ActiveSaved() => FindSaved(_settings.ActiveTvHost);
+
+    private TvInfo? ActiveInfo()
+    {
+        var active = ActiveSaved();
+        return active is null ? null : new TvInfo(active.Host, active.Name, active.Brand);
+    }
+
+    private TvBrand ActiveBrand() => ActiveSaved()?.Brand ?? TvBrand.LgWebOs;
+
+    /// <summary>Mantém TvHost/TvName/TvClientKey (campos antigos) espelhando a TV ativa.</summary>
+    private void SyncLegacy()
+    {
+        var active = ActiveSaved();
+        _settings.TvHost = active?.Host ?? string.Empty;
+        _settings.TvName = active?.Name ?? string.Empty;
+        _settings.TvClientKey = active?.Credential ?? string.Empty;
+    }
+
+    /// <summary>Grava a TV conectada (cria ou atualiza a SavedTv), deixa-a ativa e salva.</summary>
+    private void SaveConnected(TvInfo tv, string? key)
+    {
+        var saved = FindSaved(tv.Host);
+        if (saved is null)
+        {
+            saved = new SavedTv { Host = tv.Host };
+            _settings.Tvs.Add(saved);
+        }
+        saved.Name = tv.Name;
+        saved.Brand = tv.Brand;
+        saved.Credential = key ?? string.Empty;
+
+        _settings.ActiveTvHost = tv.Host;
+        SyncLegacy();
+        _saveSettings();
+    }
+
+    private void ClearCredential(string host)
+    {
+        var saved = FindSaved(host);
+        if (saved is null)
+            return;
+        saved.Credential = string.Empty;
+        SyncLegacy();
+        _saveSettings();
+    }
+
+    /// <summary>Erro de TLS (certificado) ou conexão recusada: sinal de que a credencial salva não serve mais.</summary>
+    private static bool IsTlsOrRefusal(Exception ex)
+    {
+        for (Exception? e = ex; e is not null; e = e.InnerException)
+        {
+            if (e is System.Security.Authentication.AuthenticationException)
+                return true;
+            if (e is SocketException { SocketErrorCode: SocketError.ConnectionRefused })
+                return true;
+            // Com certificado desconhecido a TV pode só derrubar a conexão (reset) ou nunca ativar (cancelado).
+            if (e is OperationCanceledException or IOException)
+                return true;
+            if (e.Message.Contains("TLS", StringComparison.OrdinalIgnoreCase)
+                || e.Message.Contains("SSL", StringComparison.OrdinalIgnoreCase)
+                || e.Message.Contains("refused", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Tenta reconectar à TV ativa (com a credencial salva), em silêncio: não mexe em ErrorText.</summary>
     private async Task ReconnectSavedAsync()
     {
-        var client = _client;
-        if (client is null || _connecting || _manualDisconnect)
+        if (_platform is null || _connecting || _manualDisconnect)
             return;
 
-        var host = _settings.TvHost;
-        var key = _settings.TvClientKey;
-        if (string.IsNullOrEmpty(host) || string.IsNullOrEmpty(key))
+        var saved = ActiveSaved();
+        // Roku não tem credencial (fica vazia); as outras marcas precisam de uma já pareada.
+        if (saved is null || (string.IsNullOrEmpty(saved.Credential) && saved.Brand != TvBrand.Roku))
             return;
+
+        var client = _client;
+        if (client is null || client.Brand != saved.Brand)
+        {
+            if (!ReplaceClient(saved.Brand, out _))
+                return;
+            client = _client;
+            if (client is null)
+                return;
+        }
         if (client.State != TvConnectionState.Disconnected)
             return;
+
+        var host = saved.Host;
+        var brand = saved.Brand;
+        var key = saved.Credential;
+        var name = string.IsNullOrEmpty(saved.Name) ? host : saved.Name;
 
         _connecting = true;
         try
         {
-            var name = string.IsNullOrEmpty(_settings.TvName) ? host : _settings.TvName;
-            var newKey = await client.ConnectAsync(new TvInfo(host, name), key);
-            if (!string.IsNullOrEmpty(newKey) && newKey != _settings.TvClientKey)
+            var newKey = await client.ConnectAsync(new TvInfo(host, name, brand), key);
+            var current = FindSaved(host);
+            if (current is not null && !string.IsNullOrEmpty(newKey) && newKey != current.Credential)
             {
-                _settings.TvClientKey = newKey;
+                current.Credential = newKey;
+                SyncLegacy();
                 _saveSettings();
             }
             Log.Info($"Conectado à TV {host}.");
@@ -453,19 +705,78 @@ public sealed class TvController
         RaiseChanged();
     }
 
+    /// <summary>
+    /// Troca o cliente por um da marca indicada. Se a marca não tiver cliente (CreateClient lança NotSupportedException),
+    /// retorna false com o motivo em <paramref name="failure"/> e mantém o cliente atual. O anterior é desconectado em segundo plano.
+    /// </summary>
+    private bool ReplaceClient(TvBrand brand, out string? failure)
+    {
+        failure = null;
+        ITvClient client;
+        try
+        {
+            client = CreateClient(brand);
+        }
+        catch (NotSupportedException ex)
+        {
+            Log.Error($"Marca de TV sem cliente: {brand}.", ex);
+            failure = ex.Message;
+            return false;
+        }
+
+        var old = _client;
+        DisposeEdgeSession();
+        if (old is not null && _clientStateHandler is not null)
+            old.StateChanged -= _clientStateHandler;
+
+        if (_clientStateHandler is null)
+            _clientStateHandler = _ => Dispatcher.UIThread.Post(() => OnClientStateChanged());
+
+        client.StateChanged += _clientStateHandler;
+        _client = client;
+        NeedsPairingCode = false;
+
+        if (old is not null)
+            _ = DisposeClientAsync(old);
+        return true;
+    }
+
+    private static async Task DisposeClientAsync(ITvClient client)
+    {
+        try
+        {
+            await client.DisconnectAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao desconectar a TV.", ex);
+        }
+
+        try
+        {
+            await client.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao encerrar o cliente da TV.", ex);
+        }
+    }
+
     private void OnClientStateChanged()
     {
+        NeedsPairingCode = _client?.State == TvConnectionState.WaitingForCode;
         EnsureEdgeSession();
         RaiseChanged();
     }
 
-    /// <summary>Cria a sessão da borda quando conectado e ligado; descarta quando desconectado ou desligado.</summary>
+    /// <summary>Cria a sessão da borda quando conectado com mouse (Pointer) e ligado; descarta quando desconectado ou desligado.</summary>
     private void EnsureEdgeSession()
     {
         var client = _client;
         var wanted = _settings.TvEdgeEnabled
                      && client is not null
-                     && client.State == TvConnectionState.Connected;
+                     && client.State == TvConnectionState.Connected
+                     && client.Capabilities.HasFlag(TvCapabilities.Pointer);
         if (!wanted)
         {
             DisposeEdgeSession();

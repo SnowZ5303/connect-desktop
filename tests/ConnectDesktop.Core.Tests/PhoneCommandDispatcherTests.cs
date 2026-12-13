@@ -143,7 +143,7 @@ public sealed class PhoneCommandDispatcherTests
     {
         public List<string> Calls { get; } = new();
         public ScreenBounds DesktopBounds { get; } = new(0, 0, 1920, 1080);
-        public ILgTvClient? Tv { get; set; }
+        public ITvClient? Tv { get; set; }
         public string? TvName => Tv == null ? null : "TV teste";
 
         public event Action? TvChanged
@@ -167,8 +167,11 @@ public sealed class PhoneCommandDispatcherTests
     }
 
     /// <summary>Cliente da TV gravando as chamadas (só o necessário para o teste).</summary>
-    private sealed class RecordingTv : ILgTvClient
+    private sealed class RecordingTv : ITvClient
     {
+        public TvBrand Brand => TvBrand.LgWebOs;
+        public TvCapabilities Capabilities => (TvCapabilities)0x1FF;
+        public Task<bool> SubmitPairingCodeAsync(string code) => Task.FromResult(false);
         public List<string> Calls { get; } = new();
         public TvConnectionState State => TvConnectionState.Connected;
         public TvInfo? Tv => new TvInfo("192.168.0.2", "Sala");

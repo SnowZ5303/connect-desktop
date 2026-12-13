@@ -20,6 +20,17 @@ public sealed class PhonePageTests
     }
 
     [Fact]
+    public void Html_tem_player_WebCodecs_de_baixa_latencia()
+    {
+        string html = PhonePage.Html();
+
+        Assert.Contains("VideoDecoder", html);
+        Assert.Contains("EncodedVideoChunk", html);
+        Assert.Contains("optimizeForLatency", html);
+        Assert.Contains("avcC", html);
+    }
+
+    [Fact]
     public void Html_e_offline_sem_urls_absolutas()
     {
         string html = PhonePage.Html();

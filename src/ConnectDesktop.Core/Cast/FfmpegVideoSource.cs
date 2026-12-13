@@ -65,18 +65,20 @@ public sealed class FfmpegVideoSource : IVideoSource
         switch (encoder)
         {
             case NvencEncoder:
-                encArgs = $"-c:v h264_nvenc -preset p1 -tune ull -zerolatency 1 -rc cbr -b:v {kbps}k -maxrate {kbps}k -bufsize {kbps}k -g {gop} -bf 0 -profile:v high -level 4.2 -flags +low_delay";
+                encArgs = $"-c:v h264_nvenc -preset p1 -tune ull -rc cbr -b:v {kbps}k -maxrate {kbps}k -bufsize {kbps}k -g {gop} -bf 0 -profile:v high -level 4.2 -flags +low_delay -delay 0 -rc-lookahead 0 -no-scenecut 1 -zerolatency 1";
                 break;
             case MediaFoundationEncoder:
                 filter += ",hwdownload,format=bgra";
-                encArgs = $"-c:v h264_mf -hw_encoding 1 -rate_control cbr -b:v {kbps}k -g {gop} -bf 0 -profile:v high -scenario display_remoting -pix_fmt nv12";
+                encArgs = $"-c:v h264_mf -hw_encoding 1 -rate_control cbr -b:v {kbps}k -g {gop} -bf 0 -scenario display_remoting -pix_fmt nv12 -delay 0";
                 break;
             default:
                 throw new ArgumentException($"Codificador desconhecido: {encoder}", nameof(encoder));
         }
 
-        return $"-hide_banner -loglevel error -f lavfi -i {filter} {encArgs} " +
-               "-f mp4 -movflags empty_moov+default_base_moof+frag_every_frame -frag_duration 1 pipe:1";
+        // Entrada e saída com o mínimo de buffer: o fMP4 sai quadro a quadro, sem esperar fragmento acumulado.
+        return "-hide_banner -loglevel error -fflags nobuffer -flags low_delay -probesize 32 -analyzeduration 0 " +
+               $"-f lavfi -i {filter} {encArgs} " +
+               "-f mp4 -flush_packets 1 -muxdelay 0 -muxpreload 0 -movflags empty_moov+default_base_moof+frag_every_frame -frag_duration 1 pipe:1";
     }
 
     /// <summary>

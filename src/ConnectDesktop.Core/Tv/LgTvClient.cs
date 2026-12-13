@@ -50,6 +50,12 @@ public sealed class LgTvClient : ILgTvClient
     private int _nextId;
     private bool _disposed;
 
+    public TvBrand Brand => TvBrand.LgWebOs;
+    public TvCapabilities Capabilities => TvCapabilities.Remote | TvCapabilities.Pointer | TvCapabilities.Text | TvCapabilities.Apps
+        | TvCapabilities.OpenUrl | TvCapabilities.ScreenCapture | TvCapabilities.CastScreen | TvCapabilities.Toast | TvCapabilities.Power;
+    /// <summary>A LG pareia pelo aviso na TV, sem código.</summary>
+    public Task<bool> SubmitPairingCodeAsync(string code) => Task.FromResult(false);
+
     public TvConnectionState State => _state;
     public TvInfo? Tv => _tv;
     public event Action<TvConnectionState>? StateChanged;
@@ -192,10 +198,38 @@ public sealed class LgTvClient : ILgTvClient
 
     public Task ShowToastAsync(string message) => CommandAsync("ssap://system.notifications/createToast", new { message });
 
+    // Capturas em excesso (ou duas ao mesmo tempo) travam o processamento de vídeo da LG: o vídeo fica preto,
+    // só com áudio, até tirar a TV da tomada. Por isso: uma captura por vez, no máximo 1 por segundo e,
+    // depois de uma falha, 5 s de pausa.
+    private static readonly TimeSpan CaptureMinInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan CaptureFailurePause = TimeSpan.FromSeconds(5);
+    private readonly SemaphoreSlim _captureGate = new(1, 1);
+    private DateTime _nextCaptureUtc = DateTime.MinValue;
+
     public async Task<byte[]?> CaptureScreenAsync(CancellationToken ct = default)
     {
         if (State != TvConnectionState.Connected || _disposed)
             return null;
+        await _captureGate.WaitAsync(ct);
+        try
+        {
+            var wait = _nextCaptureUtc - DateTime.UtcNow;
+            if (wait > TimeSpan.Zero)
+                await Task.Delay(wait, ct);
+            if (State != TvConnectionState.Connected || _disposed)
+                return null;
+            var result = await CaptureOnceAsync(ct);
+            _nextCaptureUtc = DateTime.UtcNow + (result is null ? CaptureFailurePause : CaptureMinInterval);
+            return result;
+        }
+        finally
+        {
+            _captureGate.Release();
+        }
+    }
+
+    private async Task<byte[]?> CaptureOnceAsync(CancellationToken ct)
+    {
         try
         {
             var payload = await RequestAsync("ssap://tv/executeOneShot", null, ct);

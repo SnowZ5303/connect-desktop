@@ -1,42 +1,64 @@
-// Dono: g02. Descoberta de TVs LG webOS por TCP (3001 e 3000), já que a TV não responde SSDP.
+// Dono: g02. Descoberta de TVs por TCP (a TV não responde SSDP). v1.0.7 (g17): várias marcas pelas portas.
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Text.Json;
+using System.Xml.Linq;
 using ConnectDesktop.Core.Net.Internal;
 
 namespace ConnectDesktop.Core.Tv;
 
 /// <summary>
-/// Procura TVs LG webOS na rede local testando as portas TCP 3001 (wss) e 3000 (ws) de cada host.
+/// Procura TVs de todas as marcas na rede local testando portas TCP de cada host:
+/// LG webOS (3001/3000), Samsung Tizen (8002/8001), Android TV (6466/6467) e Roku (8060).
 /// Os hosts vêm das sub-redes IPv4 ativas (mesma regra da varredura unicast do DiscoveryService).
 /// </summary>
 public sealed class TvDiscovery : ITvDiscovery
 {
-    private static readonly int[] DefaultPorts = { 3001, 3000 };
+    /// <summary>Porta TCP → marca. A marca vem das portas abertas.</summary>
+    internal static readonly IReadOnlyDictionary<int, TvBrand> DefaultBrandByPort = new Dictionary<int, TvBrand>
+    {
+        [3001] = TvBrand.LgWebOs,
+        [3000] = TvBrand.LgWebOs,
+        [8002] = TvBrand.SamsungTizen,
+        [8001] = TvBrand.SamsungTizen,
+        [6466] = TvBrand.AndroidTv,
+        [6467] = TvBrand.AndroidTv,
+        [8060] = TvBrand.Roku,
+    };
+
+    /// <summary>Ordem de preferência quando um host tem portas de várias marcas.</summary>
+    private static readonly TvBrand[] BrandPreference = { TvBrand.LgWebOs, TvBrand.SamsungTizen, TvBrand.Roku, TvBrand.AndroidTv };
+
     private static readonly TimeSpan DefaultConnectTimeout = TimeSpan.FromMilliseconds(350);
-    private static readonly TimeSpan ScanBudget = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ScanBudget = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan DnsTimeout = TimeSpan.FromMilliseconds(1500);
+    private static readonly TimeSpan NameTimeout = TimeSpan.FromMilliseconds(1500);
     private const int MaxParallel = 128;
 
-    private readonly int[] _ports;
+    // Usado só para os GET de nome (Samsung e Roku); cada chamada tem seu próprio tempo limite.
+    private static readonly HttpClient NameHttp = new() { Timeout = TimeSpan.FromSeconds(3) };
+
+    private readonly IReadOnlyDictionary<int, TvBrand> _brandByPort;
     private readonly TimeSpan _connectTimeout;
 
-    public TvDiscovery() : this(DefaultPorts, DefaultConnectTimeout)
+    public TvDiscovery() : this(DefaultBrandByPort, DefaultConnectTimeout)
     {
     }
 
-    /// <summary>Usado pelos testes: portas e tempo de conexão próprios.</summary>
-    internal TvDiscovery(int[] ports, TimeSpan connectTimeout)
+    /// <summary>Usado pelos testes: portas (e marca de cada uma) e tempo de conexão próprios.</summary>
+    internal TvDiscovery(IReadOnlyDictionary<int, TvBrand> brandByPort, TimeSpan connectTimeout)
     {
-        _ports = ports;
+        _brandByPort = brandByPort;
         _connectTimeout = connectTimeout;
     }
 
     /// <summary>
     /// Varre as sub-redes locais e devolve as TVs achadas, ordenadas por IP.
-    /// Nunca lança; dura no máximo ~5 s (resultado parcial se o tempo acabar).
+    /// Nunca lança; dura no máximo ~6 s (resultado parcial se o tempo acabar).
     /// </summary>
     public async Task<IReadOnlyList<TvInfo>> ScanAsync(CancellationToken ct = default)
     {
@@ -46,12 +68,8 @@ public sealed class TvDiscovery : ITvDiscovery
             budget.CancelAfter(ScanBudget);
             var token = budget.Token;
 
-            var candidates = await FindOpenHostsAsync(token);
-            var ordered = candidates.OrderBy(SortKey).ToList();
-
-            // Os nomes vêm com tempo limitado (ResolveNameAsync nunca lança e cai em "TV LG (IP)").
-            var names = await Task.WhenAll(ordered.Select(ip => ResolveNameAsync(ip, token)));
-            return ordered.Select((ip, i) => new TvInfo(ip.ToString(), names[i])).ToList();
+            var found = await FindTvsAsync(token);
+            return found.OrderBy(tv => SortKey(IPAddress.Parse(tv.Host))).ToList();
         }
         catch (Exception)
         {
@@ -59,7 +77,7 @@ public sealed class TvDiscovery : ITvDiscovery
         }
     }
 
-    /// <summary>Testa um IP (ou nome, resolvido por DNS) digitado. Null se as portas não responderem ou a entrada for inválida.</summary>
+    /// <summary>Testa um IP (ou nome, resolvido por DNS) digitado. Null se nenhuma porta conhecida responder ou a entrada for inválida.</summary>
     public async Task<TvInfo?> ProbeAsync(string host, CancellationToken ct = default)
     {
         try
@@ -70,10 +88,8 @@ public sealed class TvDiscovery : ITvDiscovery
             var ip = await ResolveHostAsync(host.Trim(), ct);
             if (ip == null)
                 return null;
-            if (!await IsTvAsync(ip, ct))
-                return null;
 
-            return new TvInfo(ip.ToString(), await ResolveNameAsync(ip, ct));
+            return await ProbeHostAsync(ip, ct);
         }
         catch (Exception)
         {
@@ -82,11 +98,11 @@ public sealed class TvDiscovery : ITvDiscovery
     }
 
     /// <summary>Testa todos os hosts em paralelo (até 128). Se o tempo acabar, devolve o que já foi achado.</summary>
-    private async Task<List<IPAddress>> FindOpenHostsAsync(CancellationToken token)
+    private async Task<List<TvInfo>> FindTvsAsync(CancellationToken token)
     {
         var (networks, own) = LocalIPv4Networks();
         var hosts = SubnetScan.HostsOfAll(networks).Where(h => !own.Contains(h)).ToList();
-        var found = new ConcurrentBag<IPAddress>();
+        var found = new ConcurrentBag<TvInfo>();
 
         try
         {
@@ -95,8 +111,9 @@ public sealed class TvDiscovery : ITvDiscovery
                 new ParallelOptions { MaxDegreeOfParallelism = MaxParallel, CancellationToken = token },
                 async (ip, t) =>
                 {
-                    if (await IsTvAsync(ip, t))
-                        found.Add(ip);
+                    var tv = await ProbeHostAsync(ip, t);
+                    if (tv != null)
+                        found.Add(tv);
                 });
         }
         catch (OperationCanceledException)
@@ -107,15 +124,62 @@ public sealed class TvDiscovery : ITvDiscovery
         return found.ToList();
     }
 
-    /// <summary>Tenta as portas na ordem; basta uma aberta para ser TV.</summary>
-    private async Task<bool> IsTvAsync(IPAddress ip, CancellationToken ct)
+    /// <summary>
+    /// Testa as portas do host e decide a marca. Samsung só vale se o GET de confirmação responder com JSON da Samsung;
+    /// se não confirmar, a marca cai para a próxima da preferência entre as portas restantes.
+    /// </summary>
+    private async Task<TvInfo?> ProbeHostAsync(IPAddress ip, CancellationToken ct)
     {
-        foreach (var port in _ports)
+        var open = await OpenPortsAsync(ip, ct);
+        var brand = DecideBrand(open, _brandByPort);
+        string? deviceName = null;
+
+        if (brand == TvBrand.SamsungTizen)
         {
-            if (await IsPortOpenAsync(ip, port, ct))
-                return true;
+            var samsung = await FetchSamsungInfoAsync(ip, ct);
+            if (samsung.Confirmed)
+            {
+                deviceName = samsung.Name;
+            }
+            else
+            {
+                brand = DecideBrand(open.Where(p => _brandByPort[p] != TvBrand.SamsungTizen), _brandByPort);
+            }
         }
-        return false;
+
+        if (brand == null)
+            return null;
+
+        if (brand == TvBrand.Roku)
+            deviceName = await FetchRokuNameAsync(ip, ct);
+
+        // Nome: o da própria TV; senão a resolução reversa; senão "TV <Marca> (IP)".
+        string finalName;
+        if (!string.IsNullOrWhiteSpace(deviceName))
+            finalName = deviceName.Trim();
+        else
+            finalName = await ReverseDnsShortNameAsync(ip, ct) ?? DefaultName(brand.Value, ip);
+        return new TvInfo(ip.ToString(), finalName, brand.Value);
+    }
+
+    /// <summary>Quais das portas conhecidas estão abertas neste host (todas testadas em paralelo).</summary>
+    private async Task<HashSet<int>> OpenPortsAsync(IPAddress ip, CancellationToken ct)
+    {
+        var ports = _brandByPort.Keys.ToList();
+        var results = await Task.WhenAll(ports.Select(async port => await IsPortOpenAsync(ip, port, ct)));
+        return ports.Where((_, i) => results[i]).ToHashSet();
+    }
+
+    /// <summary>Marca de maior preferência entre as portas abertas (LG, Samsung, Roku, Android TV). Null se nenhuma.</summary>
+    internal static TvBrand? DecideBrand(IEnumerable<int> openPorts, IReadOnlyDictionary<int, TvBrand> brandByPort)
+    {
+        var brands = openPorts.Where(brandByPort.ContainsKey).Select(p => brandByPort[p]).ToHashSet();
+        foreach (var brand in BrandPreference)
+        {
+            if (brands.Contains(brand))
+                return brand;
+        }
+        return null;
     }
 
     /// <summary>Conexão TCP com tempo curto. Qualquer erro (recusada, tempo esgotado, cancelamento) vira "fechada".</summary>
@@ -145,8 +209,8 @@ public sealed class TvDiscovery : ITvDiscovery
         return addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork) ?? addresses.FirstOrDefault();
     }
 
-    /// <summary>Nome pela resolução reversa (só a parte antes do primeiro "."); se falhar, "TV LG (IP)".</summary>
-    private static async Task<string> ResolveNameAsync(IPAddress ip, CancellationToken ct)
+    /// <summary>Primeira parte do nome pela resolução reversa; null se falhar.</summary>
+    private static async Task<string?> ReverseDnsShortNameAsync(IPAddress ip, CancellationToken ct)
     {
         try
         {
@@ -157,9 +221,107 @@ public sealed class TvDiscovery : ITvDiscovery
         }
         catch (Exception)
         {
-            // Sem nome na rede: usa o padrão abaixo.
+            // Sem nome na rede: quem chama usa o padrão.
         }
-        return $"TV LG ({ip})";
+        return null;
+    }
+
+    /// <summary>Nome padrão da marca quando a TV e a rede não dão nome.</summary>
+    private static string DefaultName(TvBrand brand, IPAddress ip) => brand switch
+    {
+        TvBrand.LgWebOs => $"TV LG ({ip})",
+        TvBrand.SamsungTizen => $"TV Samsung ({ip})",
+        TvBrand.AndroidTv => $"Android TV ({ip})",
+        TvBrand.Roku => $"Roku ({ip})",
+        _ => $"TV ({ip})",
+    };
+
+    /// <summary>GET http://IP:8001/api/v2/ → (confirmou se é Samsung, device.name).</summary>
+    private static async Task<(bool Confirmed, string? Name)> FetchSamsungInfoAsync(IPAddress ip, CancellationToken ct)
+    {
+        try
+        {
+            var json = await GetStringWithTimeoutAsync($"http://{ip}:8001/api/v2/", ct);
+            if (json == null)
+                return (false, null);
+            return ParseSamsungInfo(json);
+        }
+        catch (Exception)
+        {
+            return (false, null);
+        }
+    }
+
+    /// <summary>GET http://IP:8060/query/device-info → nome da Roku, ou null.</summary>
+    private static async Task<string?> FetchRokuNameAsync(IPAddress ip, CancellationToken ct)
+    {
+        try
+        {
+            var xml = await GetStringWithTimeoutAsync($"http://{ip}:8060/query/device-info", ct);
+            return xml == null ? null : ParseRokuName(xml);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>GET com tempo limite próprio. Devolve null se o código não for de sucesso.</summary>
+    private static async Task<string?> GetStringWithTimeoutAsync(string url, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(NameTimeout);
+        using var response = await NameHttp.GetAsync(url, timeout.Token);
+        if (!response.IsSuccessStatusCode)
+            return null;
+        return await response.Content.ReadAsStringAsync(timeout.Token);
+    }
+
+    /// <summary>
+    /// Lê o JSON de GET /api/v2/ da Samsung: confirma pelo "type":"Samsung SmartTV" e devolve device.name.
+    /// </summary>
+    internal static (bool Confirmed, string? Name) ParseSamsungInfo(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return (false, null);
+            if (!root.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String || type.GetString() != "Samsung SmartTV")
+                return (false, null);
+            if (!root.TryGetProperty("device", out var device) || device.ValueKind != JsonValueKind.Object)
+                return (true, null);
+            if (!device.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String)
+                return (true, null);
+            return (true, name.GetString());
+        }
+        catch (Exception)
+        {
+            return (false, null);
+        }
+    }
+
+    /// <summary>Nome da Roku pelo XML de /query/device-info: user-device-name, senão friendly-device-name, senão model-name.</summary>
+    internal static string? ParseRokuName(string xml)
+    {
+        try
+        {
+            var root = XDocument.Parse(xml).Root;
+            if (root == null)
+                return null;
+            foreach (var element in new[] { "user-device-name", "friendly-device-name", "model-name" })
+            {
+                var value = root.Element(element)?.Value.Trim();
+                if (!string.IsNullOrEmpty(value))
+                    return value;
+            }
+            return null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     /// <summary>

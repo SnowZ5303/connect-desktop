@@ -5,17 +5,57 @@ using ConnectDesktop.Core.Platform;
 
 namespace ConnectDesktop.Core.Tv;
 
+/// <summary>Sistema da TV (v1.0.7: várias marcas). Projetores Android (Wanbo etc.) e Philco Android/Google TV = AndroidTv.</summary>
+public enum TvBrand
+{
+    /// <summary>LG webOS (SSAP, portas 3001/3000).</summary>
+    LgWebOs,
+    /// <summary>Samsung Tizen 2016+ (WebSocket wss 8002 / ws 8001, REST 8001).</summary>
+    SamsungTizen,
+    /// <summary>Android TV / Google TV (protocolo Android TV Remote v2: pareamento 6467, controle 6466; ADB 5555 opcional).</summary>
+    AndroidTv,
+    /// <summary>Roku TV (ECP HTTP 8060).</summary>
+    Roku
+}
+
+/// <summary>O que cada TV sabe fazer. A interface mostra só os botões suportados.</summary>
+[Flags]
+public enum TvCapabilities
+{
+    None = 0,
+    /// <summary>Botões do controle remoto (<see cref="TvButton"/>).</summary>
+    Remote = 1,
+    /// <summary>Mouse/ponteiro (PointerMove/Click/Scroll) — habilita o mouse pela borda e o touchpad.</summary>
+    Pointer = 2,
+    /// <summary>InsertTextAsync/SendEnterAsync/DeleteCharactersAsync.</summary>
+    Text = 4,
+    /// <summary>ListAppsAsync/LaunchAppAsync.</summary>
+    Apps = 8,
+    /// <summary>OpenUrlAsync abre um link no navegador da TV.</summary>
+    OpenUrl = 16,
+    /// <summary>CaptureScreenAsync devolve imagens (ver a tela da TV no PC).</summary>
+    ScreenCapture = 32,
+    /// <summary>O navegador da TV toca H.264 por MediaSource: dá para mostrar a tela do PC na TV (precisa de OpenUrl).</summary>
+    CastScreen = 64,
+    /// <summary>ShowToastAsync mostra um aviso na TV.</summary>
+    Toast = 128,
+    /// <summary>TurnOffAsync.</summary>
+    Power = 256,
+}
+
 /// <summary>TV encontrada na rede (ou digitada). Host = IP em texto ("192.168.0.114").</summary>
-public sealed record TvInfo(string Host, string Name);
+public sealed record TvInfo(string Host, string Name, TvBrand Brand = TvBrand.LgWebOs);
 
 /// <summary>Estado da conexão com a TV.</summary>
 public enum TvConnectionState
 {
     Disconnected,
     Connecting,
-    /// <summary>Esperando o usuário aceitar o aviso de pareamento na tela da TV.</summary>
+    /// <summary>Esperando o usuário aceitar o aviso de pareamento na tela da TV (LG, Samsung).</summary>
     WaitingForPairing,
-    Connected
+    Connected,
+    /// <summary>A TV mostra um código e o app espera o usuário digitá-lo (Android TV): chame SubmitPairingCodeAsync.</summary>
+    WaitingForCode,
 }
 
 /// <summary>
@@ -35,12 +75,29 @@ public enum TvButton
 public sealed record TvApp(string Id, string Title);
 
 /// <summary>
-/// Cliente da TV LG webOS (protocolo SSAP por WebSocket).
+/// Cliente da TV LG webOS (protocolo SSAP por WebSocket). Mesmo contrato de <see cref="ITvClient"/>.
 /// Conexão: tenta wss://Host:3001 (aceitando o certificado autoassinado da TV) e, se falhar, ws://Host:3000.
-/// Todos os métodos de comando são seguros de chamar de qualquer thread; se não estiver conectado, não fazem nada (sem lançar).
 /// </summary>
-public interface ILgTvClient : IAsyncDisposable
+public interface ILgTvClient : ITvClient { }
+
+/// <summary>
+/// Cliente de TV de qualquer marca (v1.0.7). Implementações: LgTvClient, SamsungTvClient, AndroidTvClient, RokuTvClient.
+/// Todos os métodos de comando são seguros de chamar de qualquer thread; se não estiver conectado ou a TV não tiver a
+/// capacidade (<see cref="Capabilities"/>), não fazem nada (sem lançar). Listas vazias / null quando não suportado.
+/// ConnectAsync: o parâmetro <c>clientKey</c> é a "credencial" salva da marca (LG: client-key; Samsung: token;
+/// Android TV: certificado do cliente em base64 PKCS#12; Roku: ""), e o retorno é a credencial a salvar.
+/// </summary>
+public interface ITvClient : IAsyncDisposable
 {
+    TvBrand Brand { get; }
+    /// <summary>Capacidades desta TV. Pode crescer depois de conectar (ex.: Android TV com ADB liga ScreenCapture).</summary>
+    TvCapabilities Capabilities { get; }
+    /// <summary>
+    /// Android TV: com o estado em WaitingForCode, envia o código mostrado na TV (6 caracteres hexadecimais).
+    /// Retorna false se o código estiver errado (o estado continua WaitingForCode). Outras marcas: retorna false.
+    /// </summary>
+    Task<bool> SubmitPairingCodeAsync(string code);
+
     TvConnectionState State { get; }
     /// <summary>TV atual (null antes de ConnectAsync).</summary>
     TvInfo? Tv { get; }
@@ -93,16 +150,17 @@ public interface ILgTvClient : IAsyncDisposable
     void Button(TvButton button);
 }
 
-/// <summary>Procura TVs LG webOS na rede local.</summary>
+/// <summary>Procura TVs na rede local (todas as marcas de <see cref="TvBrand"/>).</summary>
 public interface ITvDiscovery
 {
     /// <summary>
-    /// Varre as sub-redes locais (IPv4, /22 a /30) testando TCP 3001 e 3000 (tempo curto por host, muitos em paralelo).
-    /// Host com 3001 ou 3000 aberto vira candidato; o nome vem da resolução reversa (Dns.GetHostEntryAsync) ou "TV LG (IP)".
-    /// Nunca lança; respeita <paramref name="ct"/>. Dura no máximo ~5 s.
+    /// Varre as sub-redes locais (IPv4, /22 a /30) testando TCP 3001/3000 (LG), 8002/8001 (Samsung), 6466/6467 (Android TV) e 8060 (Roku),
+    /// em paralelo e com tempo curto por host. A marca vem das portas; o nome vem da própria TV quando possível
+    /// (Samsung: GET http://IP:8001/api/v2/ → device.name; Roku: GET http://IP:8060/query/device-info → user-device-name/friendly-device-name),
+    /// senão da resolução reversa, senão "TV &lt;Marca&gt; (IP)". Nunca lança; respeita <paramref name="ct"/>. Dura no máximo ~6 s.
     /// </summary>
     Task<IReadOnlyList<TvInfo>> ScanAsync(CancellationToken ct = default);
-    /// <summary>Testa um IP digitado. Null se as portas 3001/3000 não responderem.</summary>
+    /// <summary>Testa um IP digitado (todas as marcas). Null se nenhuma porta conhecida responder.</summary>
     Task<TvInfo?> ProbeAsync(string host, CancellationToken ct = default);
 }
 

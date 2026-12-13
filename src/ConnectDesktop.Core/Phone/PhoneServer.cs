@@ -456,7 +456,7 @@ public sealed class PhoneServer : IPhoneServer
         {
             while (!conn.Cts.IsCancellationRequested)
             {
-                ILgTvClient? tv = _actions.Tv;
+                ITvClient? tv = _actions.Tv;
                 if (tv == null)
                 {
                     await conn.TrySendAsync(TextFrame(NoTvJson));

@@ -136,7 +136,7 @@ public sealed class PhoneActions : IPhoneActions
     }
 
     /// <summary>Cliente da TV se estiver conectada; senão null.</summary>
-    public ILgTvClient? Tv
+    public ITvClient? Tv
     {
         get
         {

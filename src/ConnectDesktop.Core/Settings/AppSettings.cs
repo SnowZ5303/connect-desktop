@@ -68,6 +68,12 @@ public sealed class AppSettings
     public bool TvEdgeEnabled { get; set; } = false;
     public string CastPreset { get; set; } = "1080p60";
 
+    // ---- v1.0.7 (várias marcas de TV) ----
+    /// <summary>TVs salvas (qualquer marca). Ao carregar, uma TvHost antiga sem entrada aqui vira uma SavedTv LG (migração no TvController).</summary>
+    public List<SavedTv> Tvs { get; set; } = new();
+    /// <summary>Host da TV ativa (a que o app conecta e controla). "" = nenhuma.</summary>
+    public string ActiveTvHost { get; set; } = "";
+
     // ---- v1.0.6 (celular) ----
     /// <summary>Liga o servidor web do celular ao abrir o app.</summary>
     public bool PhoneEnabled { get; set; } = false;
@@ -166,4 +172,14 @@ public sealed class PhoneDeviceRecord
     public string TokenHash { get; set; } = "";
     public DateTime AuthorizedAtUtc { get; set; }
     public DateTime? LastSeenUtc { get; set; }
+}
+
+/// <summary>TV salva (v1.0.7).</summary>
+public sealed class SavedTv
+{
+    public string Host { get; set; } = "";
+    public string Name { get; set; } = "";
+    public ConnectDesktop.Core.Tv.TvBrand Brand { get; set; }
+    /// <summary>Credencial da marca (ver ITvClient.ConnectAsync). "" = ainda não pareada.</summary>
+    public string Credential { get; set; } = "";
 }

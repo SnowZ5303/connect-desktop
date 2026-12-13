@@ -129,7 +129,7 @@ internal sealed class PhoneCommandDispatcher
 
     private void TvBtn(JsonElement root)
     {
-        ILgTvClient? tv = _actions.Tv;
+        ITvClient? tv = _actions.Tv;
         if (tv == null) return;
         if (!Enum.TryParse<TvButton>(Text(root, "name"), true, out TvButton button) || !Enum.IsDefined(button)) return;
         tv.Button(button);
@@ -137,7 +137,7 @@ internal sealed class PhoneCommandDispatcher
 
     private void TvMove(JsonElement root)
     {
-        ILgTvClient? tv = _actions.Tv;
+        ITvClient? tv = _actions.Tv;
         if (tv == null || !Number(root, "dx", out double dx) || !Number(root, "dy", out double dy)) return;
         tv.PointerMove(ToInt(dx), ToInt(dy));
     }
@@ -149,14 +149,14 @@ internal sealed class PhoneCommandDispatcher
 
     private void TvScroll(JsonElement root)
     {
-        ILgTvClient? tv = _actions.Tv;
+        ITvClient? tv = _actions.Tv;
         if (tv == null || !Number(root, "dx", out double dx) || !Number(root, "dy", out double dy)) return;
         tv.PointerScroll(ToInt(dx), ToInt(dy));
     }
 
     private void TvText(JsonElement root)
     {
-        ILgTvClient? tv = _actions.Tv;
+        ITvClient? tv = _actions.Tv;
         string? s = Text(root, "s");
         if (tv == null || string.IsNullOrEmpty(s)) return;
         Observe(tv.InsertTextAsync(Limit(s, MaxTextLength)));
@@ -164,14 +164,14 @@ internal sealed class PhoneCommandDispatcher
 
     private void TvEnter()
     {
-        ILgTvClient? tv = _actions.Tv;
+        ITvClient? tv = _actions.Tv;
         if (tv == null) return;
         Observe(tv.SendEnterAsync());
     }
 
     private void TvDel(JsonElement root)
     {
-        ILgTvClient? tv = _actions.Tv;
+        ITvClient? tv = _actions.Tv;
         if (tv == null) return;
         int count = Number(root, "n", out double n) ? ToInt(n, 1, MaxDeleteCount) : 1;
         Observe(tv.DeleteCharactersAsync(count));
@@ -179,7 +179,7 @@ internal sealed class PhoneCommandDispatcher
 
     private void TvPower()
     {
-        ILgTvClient? tv = _actions.Tv;
+        ITvClient? tv = _actions.Tv;
         if (tv == null) return;
         Observe(tv.TurnOffAsync());
     }
