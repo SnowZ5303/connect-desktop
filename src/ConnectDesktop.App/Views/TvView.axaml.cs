@@ -4,11 +4,13 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using ConnectDesktop.App.Services;
 using ConnectDesktop.Core.Layout;
 using ConnectDesktop.Core.Settings;
 using ConnectDesktop.Core.Tv;
+using ConnectDesktop.Core.Tv.WebOsApp;
 
 namespace ConnectDesktop.App.Views;
 
@@ -58,7 +60,7 @@ public partial class TvView : UserControl
         WarmButton.Click += async (_, _) => await RunTvAsync(tv => tv.IsWarmingUp ? tv.StopWarmupAsync() : tv.StartWarmupAsync(_warmMinutes));
         ScreenButton.Click += (_, _) => OpenScreenWindow();
         DisconnectButton.Click += async (_, _) => await RunTvAsync(tv => tv.DisconnectAsync());
-        ForgetButton.Click += async (_, _) => await RunTvAsync(tv => tv.ForgetAsync());
+        ForgetButton.Click += async (_, _) => await ConfirmForgetAsync(Tv?.CurrentTv?.Host, Tv?.CurrentTv?.Name);
 
         PairConfirmButton.Click += async (_, _) => await SubmitPairingCodeAsync();
         PairCodeBox.TextChanged += (_, _) => FilterPairingCode();
@@ -108,6 +110,18 @@ public partial class TvView : UserControl
         BuildWarmMinutesItems();
         WarmMinutesCombo.SelectionChanged += (_, _) => OnWarmMinutesChanged();
         _warmTimer.Tick += (_, _) => OnWarmTick();
+
+        WarmAppToggle.Click += (_, _) => WarmAppPanel.IsVisible = !WarmAppPanel.IsVisible;
+        WarmAppCodeBox.TextChanged += (_, _) => RefreshWarmApp(Tv);
+        WarmAppCodeBox.KeyDown += async (_, e) =>
+        {
+            if (e.Key != Key.Enter)
+                return;
+            e.Handled = true;
+            if (WarmAppInstallButton.IsEnabled)
+                await InstallWarmAppAsync();
+        };
+        WarmAppInstallButton.Click += async (_, _) => await InstallWarmAppAsync();
 
         AttachedToVisualTree += (_, _) => Subscribe();
         DetachedFromVisualTree += (_, _) => Unsubscribe();
@@ -203,6 +217,7 @@ public partial class TvView : UserControl
         OnTvText.IsVisible = tv?.IsOnTv ?? false;
         RefreshCast(tv);
         RefreshWarm(tv, state, caps);
+        RefreshWarmApp(tv);
     }
 
     /// <summary>Cartão de pareamento: aceitar o aviso na TV, ou digitar o código da Android TV.</summary>
@@ -313,6 +328,58 @@ public partial class TvView : UserControl
             _warmMinutes = minutes;
     }
 
+    // ---------------- App na própria TV (instalar pelo Modo Desenvolvedor) ----------------
+
+    /// <summary>
+    /// Atualiza o painel "App na própria TV": aparece só para TV LG, o botão só com código e fora de uma instalação,
+    /// e mostra a etapa atual ou o resultado. Não mexe no texto que o usuário digitou.
+    /// </summary>
+    private void RefreshWarmApp(TvController? tv)
+    {
+        var isLg = tv?.CurrentTv?.Brand == TvBrand.LgWebOs;
+        WarmAppToggle.IsVisible = isLg;
+        if (!isLg)
+            WarmAppPanel.IsVisible = false;
+
+        var installing = tv?.IsInstallingApp ?? false;
+        WarmAppCodeBox.IsEnabled = !installing;
+        WarmAppInstallButton.IsEnabled = !installing && !string.IsNullOrWhiteSpace(WarmAppCodeBox.Text);
+
+        var text = installing
+            ? Loc.Instance[InstallStepKey(tv?.InstallStep ?? WebOsInstallStep.GettingKey)]
+            : tv?.InstallMessage;
+        WarmAppStatusText.Text = text ?? string.Empty;
+        WarmAppStatusText.IsVisible = !string.IsNullOrEmpty(text);
+
+        if (tv?.InstallFailed == true)
+            WarmAppStatusText.Foreground = this.FindResource("StatusErrorBrush") as IBrush;
+        else
+            WarmAppStatusText.ClearValue(TextBlock.ForegroundProperty);
+    }
+
+    /// <summary>Chave do texto de cada etapa da instalação.</summary>
+    private static string InstallStepKey(WebOsInstallStep step) => step switch
+    {
+        WebOsInstallStep.GettingKey => "tv.app.st.key",
+        WebOsInstallStep.Connecting => "tv.app.st.connect",
+        WebOsInstallStep.Uploading => "tv.app.st.upload",
+        WebOsInstallStep.Installing => "tv.app.st.install",
+        _ => "tv.app.st.done"
+    };
+
+    /// <summary>Instala com a Passphrase digitada. A caixa só é limpa depois de dar certo.</summary>
+    private async Task InstallWarmAppAsync()
+    {
+        var tv = Tv;
+        if (tv is null)
+            return;
+
+        await RunTvAsync(t => t.InstallWarmupAppAsync(WarmAppCodeBox.Text ?? string.Empty));
+        if (!tv.IsInstallingApp && !tv.InstallFailed && tv.InstallStep == WebOsInstallStep.Done)
+            WarmAppCodeBox.Text = string.Empty;
+        RefreshWarmApp(tv);
+    }
+
     private static string StateText(TvConnectionState state) => state switch
     {
         TvConnectionState.Connecting => Loc.Instance["tv.state.connecting"],
@@ -412,7 +479,7 @@ public partial class TvView : UserControl
                 Classes = { "tile" },
                 VerticalAlignment = VerticalAlignment.Center
             };
-            forget.Click += async (_, _) => await RunTvAsync(t => t.ForgetAsync(host));
+            forget.Click += async (_, _) => await ConfirmForgetAsync(host, item.Name);
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
             buttons.Children.Add(use);
@@ -785,6 +852,19 @@ public partial class TvView : UserControl
     }
 
     // ---------------- Auxiliares ----------------
+
+    /// <summary>Pergunta antes de esquecer a TV: apagar exige parear de novo, com aceite na tela dela.</summary>
+    private async Task ConfirmForgetAsync(string? host, string? name)
+    {
+        if (string.IsNullOrEmpty(host))
+            return;
+        var confirmed = await SavedPairsView.ConfirmAsync(
+            this,
+            Loc.Instance["tv.forget.title"],
+            Loc.Instance.Format("tv.forget.text", string.IsNullOrEmpty(name) ? host : name));
+        if (confirmed)
+            await RunTvAsync(tv => tv.ForgetAsync(host));
+    }
 
     /// <summary>Executa uma ação do controlador da TV sem deixar a exceção derrubar a UI.</summary>
     private static async Task RunTvAsync(Func<TvController, Task> action)

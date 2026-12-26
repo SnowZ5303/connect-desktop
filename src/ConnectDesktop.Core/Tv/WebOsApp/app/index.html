@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Aquecer a TV</title>
+<style>
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
+body { background-color: #000000; font-family: sans-serif; }
+body.aquecendo { transition: background-color 8s ease-in-out; }
+.tela { display: none; position: fixed; left: 0; top: 0; width: 100%; height: 100%; box-sizing: border-box; }
+.tela.ativa { display: flex; }
+#inicio { flex-direction: column; align-items: center; justify-content: center; color: #ffffff; background-color: #000000; }
+#inicio h1 { font-size: 64px; font-weight: normal; margin: 0 0 48px 0; }
+#botoes { display: flex; gap: 40px; }
+.btn { width: 360px; height: 150px; display: flex; align-items: center; justify-content: center; font-size: 44px; color: #ffffff; background-color: #222222; border: 6px solid #444444; border-radius: 16px; box-sizing: border-box; }
+.btn.foco { border-color: #ffcc00; background-color: #3a3a3a; transform: scale(1.08); }
+#texto { margin: 56px 160px 0 160px; font-size: 28px; line-height: 1.4; color: #bbbbbb; text-align: center; }
+#texto p { margin: 0 0 16px 0; }
+#aviso { display: none; position: fixed; font-size: 20px; color: #888888; }
+#aviso.c0 { top: 24px; left: 24px; }
+#aviso.c1 { top: 24px; right: 24px; }
+#aviso.c2 { bottom: 24px; right: 24px; }
+#aviso.c3 { bottom: 24px; left: 24px; }
+#fim { flex-direction: column; align-items: center; justify-content: center; color: #555555; background-color: #000000; font-size: 32px; }
+#fim small { margin-top: 24px; font-size: 22px; color: #333333; }
+</style>
+</head>
+<body>
+<div id="inicio" class="tela ativa">
+  <h1>Aquecer a TV</h1>
+  <div id="botoes">
+    <div class="btn foco" data-min="10">10 minutos</div>
+    <div class="btn" data-min="20">20 minutos</div>
+    <div class="btn" data-min="30">30 minutos</div>
+  </div>
+  <div id="texto">
+    <p>Mostra uma tela clara para amornar o painel. Pode aliviar linhas que somem com a TV quente, mas não é conserto. Se piorar, pare.</p>
+    <p>Voltar: parar ou sair</p>
+  </div>
+</div>
+<div id="fim" class="tela">
+  <div>Aquecimento encerrado</div>
+  <small>OK: voltar ao início · Voltar: sair</small>
+</div>
+<div id="aviso" class="c0"></div>
+<script>
+(function () {
+  var CORES = ['#ffffff', '#fff4e0', '#e8f4ff', '#d8ffd8', '#ffe0f0'];
+  var TECLA_OK = 13, TECLA_ESQUERDA = 37, TECLA_DIREITA = 39, TECLA_VOLTAR_LG = 461, TECLA_ESC = 27;
+
+  var body = document.body;
+  var inicio = document.getElementById('inicio');
+  var fim = document.getElementById('fim');
+  var aviso = document.getElementById('aviso');
+  var botoes = Array.prototype.slice.call(document.querySelectorAll('#botoes .btn'));
+
+  var estado = 'inicio';
+  var foco = 0;
+  var timer = null;
+  var inicioMs = 0;
+  var totalSeg = 0;
+  var indiceCor = -1;
+  var canto = -1;
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+  function mostrarTela(id) {
+    inicio.classList.toggle('ativa', id === 'inicio');
+    fim.classList.toggle('ativa', id === 'fim');
+  }
+
+  function setFoco(i) {
+    foco = Math.max(0, Math.min(botoes.length - 1, i));
+    for (var j = 0; j < botoes.length; j++) {
+      botoes[j].classList.toggle('foco', j === foco);
+    }
+  }
+
+  function limparAquecimento() {
+    clearInterval(timer);
+    timer = null;
+    body.classList.remove('aquecendo');
+    body.style.backgroundColor = '';
+    aviso.style.display = 'none';
+    indiceCor = -1;
+    canto = -1;
+  }
+
+  function atualizar() {
+    var decorrido = (performance.now() - inicioMs) / 1000;
+    var restante = totalSeg - decorrido;
+    if (restante <= 0) { encerrar(); return; }
+
+    var idxCor = Math.floor(decorrido / 10) % CORES.length;
+    if (idxCor !== indiceCor) {
+      indiceCor = idxCor;
+      body.style.backgroundColor = CORES[idxCor];
+    }
+
+    var idxCanto = Math.floor(decorrido / 30) % 4;
+    if (idxCanto !== canto) {
+      canto = idxCanto;
+      aviso.className = 'c' + idxCanto;
+    }
+
+    var seg = Math.ceil(restante);
+    aviso.textContent = 'Aquecendo a TV \u00b7 ' + pad(Math.floor(seg / 60)) + ':' + pad(seg % 60);
+  }
+
+  function iniciar(minutos) {
+    totalSeg = minutos * 60;
+    inicioMs = performance.now();
+    estado = 'aquecendo';
+    mostrarTela(null);
+    body.classList.add('aquecendo');
+    aviso.style.display = 'block';
+    atualizar();
+    if (estado === 'aquecendo') timer = setInterval(atualizar, 250);
+  }
+
+  function encerrar() {
+    limparAquecimento();
+    estado = 'fim';
+    mostrarTela('fim');
+  }
+
+  function parar() {
+    limparAquecimento();
+    estado = 'inicio';
+    mostrarTela('inicio');
+  }
+
+  function voltarInicio() {
+    estado = 'inicio';
+    mostrarTela('inicio');
+  }
+
+  function sair() {
+    window.close();
+  }
+
+  function voltar() {
+    if (estado === 'aquecendo') { parar(); return; }
+    sair();
+  }
+
+  document.addEventListener('keydown', function (e) {
+    var k = e.keyCode;
+    if (k === TECLA_VOLTAR_LG || k === TECLA_ESC) { e.preventDefault(); voltar(); return; }
+    if (estado === 'inicio') {
+      if (k === TECLA_ESQUERDA) { e.preventDefault(); setFoco(foco - 1); }
+      else if (k === TECLA_DIREITA) { e.preventDefault(); setFoco(foco + 1); }
+      else if (k === TECLA_OK) { e.preventDefault(); iniciar(Number(botoes[foco].getAttribute('data-min'))); }
+    } else if (estado === 'fim' && k === TECLA_OK) {
+      e.preventDefault();
+      voltarInicio();
+    }
+  });
+
+  botoes.forEach(function (botao, i) {
+    botao.addEventListener('mouseenter', function () { if (estado === 'inicio') setFoco(i); });
+    botao.addEventListener('click', function () {
+      if (estado !== 'inicio') return;
+      setFoco(i);
+      iniciar(Number(botao.getAttribute('data-min')));
+    });
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && estado === 'aquecendo') parar();
+  });
+
+  setFoco(0);
+})();
+</script>
+</body>
+</html>

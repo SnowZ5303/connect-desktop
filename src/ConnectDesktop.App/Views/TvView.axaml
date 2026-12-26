@@ -103,6 +103,24 @@
           <Button x:Name="WarmButton" Classes="primary" HorizontalAlignment="Left" MinWidth="200" />
           <TextBlock x:Name="WarmStatusText" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
           <TextBlock Text="{s:Tr tv.warm.hint}" Classes="muted" TextWrapping="Wrap" />
+
+          <!-- App na própria TV (só LG; a visibilidade é definida no code-behind) -->
+          <Border Height="1" Background="{DynamicResource CardBorderBrush}" Margin="0,4,0,0" />
+          <TextBlock Text="{s:Tr tv.app.title}" Classes="rowTitle" />
+          <Button x:Name="WarmAppToggle" Classes="tile" HorizontalAlignment="Left" MinWidth="200"
+                  IsVisible="False" Content="{s:Tr tv.app.show}" />
+          <StackPanel x:Name="WarmAppPanel" Spacing="10" IsVisible="False">
+            <TextBlock Text="{s:Tr tv.app.step1}" TextWrapping="Wrap" />
+            <TextBlock Text="{s:Tr tv.app.step2}" TextWrapping="Wrap" />
+            <TextBlock Text="{s:Tr tv.app.step3}" TextWrapping="Wrap" />
+            <TextBlock Text="{s:Tr tv.app.step4}" TextWrapping="Wrap" />
+            <TextBox x:Name="WarmAppCodeBox" Classes="field" Width="220" MaxLength="32" HorizontalAlignment="Left"
+                     Watermark="{s:Tr tv.app.code}" />
+            <Button x:Name="WarmAppInstallButton" Classes="primary" HorizontalAlignment="Left" MinWidth="200"
+                    Content="{s:Tr tv.app.install}" />
+            <TextBlock x:Name="WarmAppStatusText" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
+            <TextBlock Text="{s:Tr tv.app.limit}" Classes="muted" TextWrapping="Wrap" />
+          </StackPanel>
         </StackPanel>
       </Border>
 

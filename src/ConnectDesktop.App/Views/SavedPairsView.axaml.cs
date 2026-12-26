@@ -96,7 +96,7 @@ public partial class SavedPairsView : UserControl
 
     private async Task ForgetAsync(string deviceId, string deviceName)
     {
-        var confirmed = await ConfirmAsync(
+        var confirmed = await ConfirmAsync(this,
             Loc.Instance["pairs.forgetTitle"],
             Loc.Instance.Format("pairs.forgetText", deviceName));
         if (!confirmed)
@@ -107,9 +107,9 @@ public partial class SavedPairsView : UserControl
     }
 
     /// <summary>Diálogo simples de confirmação, com os botões Esquecer e Cancelar.</summary>
-    private async Task<bool> ConfirmAsync(string title, string text)
+    internal static async Task<bool> ConfirmAsync(Visual host, string title, string text)
     {
-        if (TopLevel.GetTopLevel(this) is not Window owner)
+        if (TopLevel.GetTopLevel(host) is not Window owner)
             return false;
 
         var dialog = new Window

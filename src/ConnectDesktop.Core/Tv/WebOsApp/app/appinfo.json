@@ -1,0 +1,13 @@
+{
+  "id": "com.connectdesktop.aquecertv",
+  "version": "1.0.0",
+  "vendor": "Connect Desktop",
+  "type": "web",
+  "main": "index.html",
+  "title": "Aquecer a TV",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "bgColor": "#000000"
+}

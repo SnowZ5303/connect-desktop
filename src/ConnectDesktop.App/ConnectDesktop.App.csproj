@@ -21,4 +21,8 @@
     <ProjectReference Include="..\ConnectDesktop.Platform.Mac\ConnectDesktop.Platform.Mac.csproj" />
     <ProjectReference Include="..\ConnectDesktop.Platform.Linux\ConnectDesktop.Platform.Linux.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Avisos de licença das bibliotecas: vão ao lado do programa em todos os sistemas. -->
+    <Content Include="..\..\installer\ThirdPartyNotices.txt" Link="ThirdPartyNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
 </Project>

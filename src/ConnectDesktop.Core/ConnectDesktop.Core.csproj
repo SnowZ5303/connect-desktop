@@ -6,4 +6,11 @@
   <ItemGroup>
     <InternalsVisibleTo Include="ConnectDesktop.Core.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- App da TV LG ("Aquecer a TV"): vai embutido e vira .ipk na hora de instalar. -->
+    <EmbeddedResource Include="Tv\WebOsApp\app\*" LogicalName="webosapp/%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

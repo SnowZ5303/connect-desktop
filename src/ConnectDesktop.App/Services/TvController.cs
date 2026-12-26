@@ -9,6 +9,7 @@ using ConnectDesktop.Core.Settings;
 using ConnectDesktop.Core.Tv;
 using ConnectDesktop.Core.Tv.AndroidTv;
 using ConnectDesktop.Core.Tv.Samsung;
+using ConnectDesktop.Core.Tv.WebOsApp;
 
 namespace ConnectDesktop.App.Services;
 
@@ -81,6 +82,7 @@ public sealed class TvController
     {
         await StopCastAsync();
         await StopWarmupAsync();
+        CancelWarmupAppInstall();
         _reconnectTimer.Stop();
         DisposeEdgeSession();
 
@@ -313,6 +315,7 @@ public sealed class TvController
     {
         await StopCastAsync();
         await StopWarmupAsync();
+        CancelWarmupAppInstall();
         _manualDisconnect = true;
         var client = _client;
         DisposeEdgeSession();
@@ -345,6 +348,7 @@ public sealed class TvController
         {
             await StopCastAsync();
             await StopWarmupAsync();
+            CancelWarmupAppInstall();
             if (!ReplaceClient(saved.Brand, out var failure))
             {
                 _errorText = Loc.Instance.Format("tv.err.connect", failure ?? string.Empty);
@@ -382,6 +386,7 @@ public sealed class TvController
 
             await StopCastAsync();
             await StopWarmupAsync();
+            CancelWarmupAppInstall();
             if (saved is not null)
                 _settings.Tvs.Remove(saved);
 
@@ -687,6 +692,140 @@ public sealed class TvController
         Log.Info("Aquecimento da TV parado.");
         RaiseChanged();
     }
+
+    // ---------------- App na própria TV (instalar pelo Modo Desenvolvedor) ----------------
+
+    private readonly IWebOsInstaller _webOsInstaller = new WebOsInstaller();
+    private CancellationTokenSource? _installCts;
+
+    /// <summary>true enquanto o app de aquecimento está sendo instalado na TV LG.</summary>
+    public bool IsInstallingApp => _installCts is not null;
+
+    /// <summary>Etapa atual da instalação (null antes de começar ou se foi cancelada).</summary>
+    public WebOsInstallStep? InstallStep { get; private set; }
+
+    /// <summary>Texto do último resultado da instalação (já traduzido por Loc), ou null.</summary>
+    public string? InstallMessage { get; private set; }
+
+    /// <summary>true se o último resultado da instalação foi falha (InstallMessage traz o motivo).</summary>
+    public bool InstallFailed { get; private set; }
+
+    /// <summary>
+    /// Instala o app de aquecimento na TV LG ativa, pelo Modo Desenvolvedor, com a Passphrase que a TV mostra.
+    /// Não precisa estar conectada, só da TV salva. A passphrase não é salva nem logada. Ignora a chamada se já estiver instalando.
+    /// Nunca lança: o resultado vai para <see cref="InstallMessage"/> + <see cref="Changed"/>.
+    /// </summary>
+    public async Task InstallWarmupAppAsync(string passphrase)
+    {
+        if (IsInstallingApp)
+            return;
+
+        var saved = ActiveSaved();
+        if (saved is null || saved.Brand != TvBrand.LgWebOs || string.IsNullOrEmpty(saved.Host))
+            return;
+
+        var code = (passphrase ?? string.Empty).Trim();
+        if (code.Length == 0)
+        {
+            SetInstallResult(Loc.Instance["tv.app.err.empty"], failed: true);
+            RaiseChanged();
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _installCts = cts;
+        InstallStep = null;
+        InstallMessage = null;
+        InstallFailed = false;
+        RaiseChanged();
+
+        var host = saved.Host;
+        var progress = new Progress<WebOsInstallStep>(step => Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(_installCts, cts))
+                return;
+            InstallStep = step;
+            RaiseChanged();
+        }));
+
+        try
+        {
+            // Montar o pacote é trabalho de CPU/IO: fica fora da thread da UI.
+            var ipk = await Task.Run(() => WarmupTvApp.BuildIpk());
+            cts.Token.ThrowIfCancellationRequested();
+
+            await _webOsInstaller.InstallAsync(host, code, WarmupTvApp.AppId, ipk, progress, cts.Token);
+            if (!ReferenceEquals(_installCts, cts))
+                return;
+
+            InstallStep = WebOsInstallStep.Done;
+            SetInstallResult(Loc.Instance["tv.app.st.done"], failed: false);
+            Log.Info("App de aquecimento instalado na TV LG.");
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelada por desconectar, trocar, esquecer ou fechar o app: o estado já foi limpo.
+        }
+        catch (WebOsInstallException ex)
+        {
+            // Só o tipo do erro vai para o log (nunca a passphrase).
+            Log.Error($"Falha ao instalar o app na TV LG: {ex.Error}.");
+            if (ReferenceEquals(_installCts, cts))
+                SetInstallResult(InstallErrorText(ex.Error, ex.Message), failed: true);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Falha inesperada ao instalar o app na TV LG: {ex.GetType().Name}.");
+            if (ReferenceEquals(_installCts, cts))
+                SetInstallResult(Loc.Instance.Format("tv.app.err.other", ex.Message), failed: true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_installCts, cts))
+                _installCts = null;
+            cts.Dispose();
+            RaiseChanged();
+        }
+    }
+
+    /// <summary>Cancela a instalação em andamento e limpa o resultado. Idempotente. Nunca lança.</summary>
+    private void CancelWarmupAppInstall()
+    {
+        var cts = _installCts;
+        if (cts is null)
+            return;
+
+        _installCts = null;
+        InstallStep = null;
+        InstallMessage = null;
+        InstallFailed = false;
+        try
+        {
+            cts.Cancel();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao cancelar a instalação do app na TV.", ex);
+        }
+        RaiseChanged();
+    }
+
+    private void SetInstallResult(string text, bool failed)
+    {
+        InstallMessage = text;
+        InstallFailed = failed;
+    }
+
+    /// <summary>Texto do erro da instalação: um para cada WebOsInstallError.</summary>
+    private static string InstallErrorText(WebOsInstallError error, string message) => error switch
+    {
+        WebOsInstallError.KeyServerOff => Loc.Instance["tv.app.err.key"],
+        WebOsInstallError.DevModeOff => Loc.Instance["tv.app.err.dev"],
+        WebOsInstallError.WrongPassphrase => Loc.Instance["tv.app.err.pass"],
+        WebOsInstallError.Unreachable => Loc.Instance["tv.app.err.net"],
+        WebOsInstallError.InstallFailed => Loc.Instance.Format("tv.app.err.install", message),
+        _ => Loc.Instance.Format("tv.app.err.other", message)
+    };
 
     // ---------------- Privados ----------------
 
