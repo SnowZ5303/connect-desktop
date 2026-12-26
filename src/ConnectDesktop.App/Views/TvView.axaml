@@ -92,6 +92,20 @@
         </StackPanel>
       </Border>
 
+      <!-- Aquecer a TV (tela clara em tela cheia por um tempo, para amornar o painel) -->
+      <Border x:Name="WarmCard" Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{s:Tr tv.warm.title}" Classes="title" />
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <TextBlock Text="{s:Tr tv.warm.time}" Classes="muted" VerticalAlignment="Center" />
+            <ComboBox x:Name="WarmMinutesCombo" Width="200" />
+          </StackPanel>
+          <Button x:Name="WarmButton" Classes="primary" HorizontalAlignment="Left" MinWidth="200" />
+          <TextBlock x:Name="WarmStatusText" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
+          <TextBlock Text="{s:Tr tv.warm.hint}" Classes="muted" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
       <!-- Encontrar TV -->
       <Border Classes="card">
         <StackPanel Spacing="12">

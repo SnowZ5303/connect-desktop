@@ -80,6 +80,7 @@ public sealed class TvController
     public async Task ShutdownAsync()
     {
         await StopCastAsync();
+        await StopWarmupAsync();
         _reconnectTimer.Stop();
         DisposeEdgeSession();
 
@@ -311,6 +312,7 @@ public sealed class TvController
     public async Task DisconnectAsync()
     {
         await StopCastAsync();
+        await StopWarmupAsync();
         _manualDisconnect = true;
         var client = _client;
         DisposeEdgeSession();
@@ -342,6 +344,7 @@ public sealed class TvController
         try
         {
             await StopCastAsync();
+            await StopWarmupAsync();
             if (!ReplaceClient(saved.Brand, out var failure))
             {
                 _errorText = Loc.Instance.Format("tv.err.connect", failure ?? string.Empty);
@@ -378,6 +381,7 @@ public sealed class TvController
                 return;
 
             await StopCastAsync();
+            await StopWarmupAsync();
             if (saved is not null)
                 _settings.Tvs.Remove(saved);
 
@@ -499,6 +503,10 @@ public sealed class TvController
         if (IsCasting)
             return;
 
+        // A tela não pode ser transmitida enquanto a TV está aquecendo.
+        if (IsWarmingUp)
+            await StopWarmupAsync();
+
         IScreenCastServer? server = null;
         try
         {
@@ -574,6 +582,109 @@ public sealed class TvController
             return;
 
         await StopCastServerAsync(server);
+        RaiseChanged();
+    }
+
+    // ---------------- Aquecer a TV ----------------
+
+    /// <summary>Porta preferida do servidor de aquecimento (se estiver ocupada, usa uma porta livre).</summary>
+    private const int WarmupPort = 8767;
+
+    private TvWarmupServer? _warmupServer;
+
+    /// <summary>true enquanto a TV está sendo aquecida (a página clara está no ar).</summary>
+    public bool IsWarmingUp => _warmupServer is not null;
+
+    /// <summary>Tempo que falta para o aquecimento acabar (zero se parado).</summary>
+    public TimeSpan WarmupRemaining => _warmupServer?.Remaining ?? TimeSpan.Zero;
+
+    /// <summary>
+    /// Manda a TV abrir uma página clara em tela cheia por 10, 20 ou 30 minutos (outro valor vira 10).
+    /// Exige a TV conectada e com OpenUrl. Nunca lança: erros vão para <see cref="ErrorText"/> + <see cref="Changed"/>.
+    /// </summary>
+    public async Task StartWarmupAsync(int minutes)
+    {
+        var client = _client;
+        if (client is null || client.State != TvConnectionState.Connected)
+        {
+            _errorText = Loc.Instance["tv.warm.err.notConnected"];
+            RaiseChanged();
+            return;
+        }
+
+        if (!client.Capabilities.HasFlag(TvCapabilities.OpenUrl))
+        {
+            _errorText = Loc.Instance["tv.warm.err.unsupported"];
+            RaiseChanged();
+            return;
+        }
+
+        if (IsWarmingUp)
+            return;
+
+        if (IsCasting)
+            await StopCastAsync();
+
+        var duration = TimeSpan.FromMinutes(minutes is 10 or 20 or 30 ? minutes : 10);
+        TvWarmupServer? server = null;
+        try
+        {
+            var tvAddress = IPAddress.Parse(client.Tv?.Host ?? _settings.TvHost);
+
+            server = new TvWarmupServer();
+            try
+            {
+                await server.StartAsync(WarmupPort, duration, tvAddress);
+            }
+            catch (Exception ex)
+            {
+                // Porta 8767 ocupada: tenta de novo com uma porta livre automática.
+                Log.Error($"Porta {WarmupPort} indisponível para o aquecimento; usando uma porta livre.", ex);
+                await StopWarmupServerAsync(server);
+                server = new TvWarmupServer();
+                await server.StartAsync(0, duration, tvAddress);
+            }
+
+            var started = server;
+            // Acabou o tempo sozinho: o servidor atende mais 5 s e fecha por conta própria, então só zera a referência.
+            started.Finished += () => Dispatcher.UIThread.Post(() =>
+            {
+                if (!ReferenceEquals(_warmupServer, started))
+                    return;
+                _warmupServer = null;
+                Log.Info("Aquecimento da TV terminou.");
+                RaiseChanged();
+            });
+
+            _warmupServer = started;
+            _errorText = null;
+
+            var localIp = LocalAddressTowards(tvAddress);
+            await client.OpenUrlAsync($"http://{localIp}:{started.Port}/?t={DateTime.UtcNow.Ticks}");
+            Log.Info($"Aquecimento da TV iniciado: {duration.TotalMinutes:0} min, porta {started.Port}.");
+            RaiseChanged();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao iniciar o aquecimento da TV.", ex);
+            _warmupServer = null;
+            if (server is not null)
+                await StopWarmupServerAsync(server);
+            _errorText = Loc.Instance.Format("tv.warm.err.start", ex.Message);
+            RaiseChanged();
+        }
+    }
+
+    /// <summary>Para o aquecimento (a página da TV fica preta em poucos segundos). Idempotente. Nunca lança.</summary>
+    public async Task StopWarmupAsync()
+    {
+        var server = _warmupServer;
+        _warmupServer = null;
+        if (server is null)
+            return;
+
+        await StopWarmupServerAsync(server);
+        Log.Info("Aquecimento da TV parado.");
         RaiseChanged();
     }
 
@@ -868,6 +979,28 @@ public sealed class TvController
         catch (Exception ex)
         {
             Log.Error("Falha ao encerrar o servidor de transmissão.", ex);
+        }
+    }
+
+    /// <summary>Para e descarta um servidor de aquecimento sem deixar a exceção escapar.</summary>
+    private static async Task StopWarmupServerAsync(TvWarmupServer server)
+    {
+        try
+        {
+            await server.StopAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao parar o aquecimento da TV.", ex);
+        }
+
+        try
+        {
+            await server.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Falha ao encerrar o servidor de aquecimento.", ex);
         }
     }
 

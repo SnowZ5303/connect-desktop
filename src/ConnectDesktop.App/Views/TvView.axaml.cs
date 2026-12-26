@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using ConnectDesktop.App.Services;
 using ConnectDesktop.Core.Layout;
 using ConnectDesktop.Core.Settings;
@@ -23,13 +24,19 @@ public partial class TvView : UserControl
     /// <summary>Ganho do touchpad: pixels do painel → movimento do ponteiro da TV.</summary>
     private const double PadGain = 1.5;
 
+    /// <summary>Minutos oferecidos no cartão "Aquecer a TV".</summary>
+    private static readonly int[] WarmMinuteOptions = { 10, 20, 30 };
+
     private bool _loading;
     private bool _muted;
     private bool _padDown;
     private bool _padMoved;
+    private bool _attached;
     private Point _padStart;
     private Point _padLast;
     private TvScreenWindow? _screenWindow;
+    private int _warmMinutes = 10;
+    private readonly DispatcherTimer _warmTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     private static TvController? Tv => App.Controller?.Tv;
     private static ITvClient? Client => Tv?.Client;
@@ -48,6 +55,7 @@ public partial class TvView : UserControl
             await ConnectToAddressAsync();
         };
         CastButton.Click += async (_, _) => await RunTvAsync(tv => tv.IsCasting ? tv.StopCastAsync() : tv.StartCastAsync());
+        WarmButton.Click += async (_, _) => await RunTvAsync(tv => tv.IsWarmingUp ? tv.StopWarmupAsync() : tv.StartWarmupAsync(_warmMinutes));
         ScreenButton.Click += (_, _) => OpenScreenWindow();
         DisconnectButton.Click += async (_, _) => await RunTvAsync(tv => tv.DisconnectAsync());
         ForgetButton.Click += async (_, _) => await RunTvAsync(tv => tv.ForgetAsync());
@@ -97,6 +105,10 @@ public partial class TvView : UserControl
         BuildCastQualityItems();
         CastQualityCombo.SelectionChanged += (_, _) => OnCastQualityChanged();
 
+        BuildWarmMinutesItems();
+        WarmMinutesCombo.SelectionChanged += (_, _) => OnWarmMinutesChanged();
+        _warmTimer.Tick += (_, _) => OnWarmTick();
+
         AttachedToVisualTree += (_, _) => Subscribe();
         DetachedFromVisualTree += (_, _) => Unsubscribe();
     }
@@ -109,6 +121,7 @@ public partial class TvView : UserControl
         if (tv is not null)
             tv.Changed += Refresh;
         Loc.Instance.LanguageChanged += OnLanguageChanged;
+        _attached = true;
         OnLanguageChanged();
     }
 
@@ -118,11 +131,14 @@ public partial class TvView : UserControl
         if (tv is not null)
             tv.Changed -= Refresh;
         Loc.Instance.LanguageChanged -= OnLanguageChanged;
+        _attached = false;
+        _warmTimer.Stop();
     }
 
     private void OnLanguageChanged()
     {
         BuildSideItems();
+        BuildWarmMinutesItems();
         Refresh();
     }
 
@@ -186,6 +202,7 @@ public partial class TvView : UserControl
         }
         OnTvText.IsVisible = tv?.IsOnTv ?? false;
         RefreshCast(tv);
+        RefreshWarm(tv, state, caps);
     }
 
     /// <summary>Cartão de pareamento: aceitar o aviso na TV, ou digitar o código da Android TV.</summary>
@@ -217,6 +234,83 @@ public partial class TvView : UserControl
                 ? Loc.Instance["tv.cast.waiting"]
                 : Loc.Instance.Format("tv.cast.stats", stats.Fps, stats.BufferMs, tv?.CastEncoder ?? string.Empty);
         }
+    }
+
+    /// <summary>Atualiza o cartão "Aquecer a TV": botão Iniciar/Parar, seletor de tempo e o aviso de tempo restante.</summary>
+    private void RefreshWarm(TvController? tv, TvConnectionState state, TvCapabilities caps)
+    {
+        var warming = tv?.IsWarmingUp ?? false;
+        var connected = state == TvConnectionState.Connected;
+
+        WarmCard.IsVisible = caps.HasFlag(TvCapabilities.OpenUrl);
+        WarmButton.Content = Loc.Instance[warming ? "tv.warm.stop" : "tv.warm.start"];
+        WarmButton.IsEnabled = connected || warming;
+        WarmMinutesCombo.IsEnabled = !warming;
+        WarmStatusText.IsVisible = warming;
+        if (warming)
+            UpdateWarmRemaining();
+
+        UpdateWarmTimer(warming);
+    }
+
+    /// <summary>Mostra o tempo restante ("mm:ss") no texto de status; não mexe no resto da página.</summary>
+    private void UpdateWarmRemaining()
+    {
+        var remaining = Tv?.WarmupRemaining ?? TimeSpan.Zero;
+        var text = $"{(int)remaining.TotalMinutes:00}:{remaining.Seconds:00}";
+        WarmStatusText.Text = Loc.Instance.Format("tv.warm.remaining", text);
+    }
+
+    /// <summary>O timer de 1 s só roda enquanto aquece e a view está anexada à árvore visual.</summary>
+    private void UpdateWarmTimer(bool warming)
+    {
+        var run = _attached && warming;
+        if (run && !_warmTimer.IsEnabled)
+            _warmTimer.Start();
+        else if (!run && _warmTimer.IsEnabled)
+            _warmTimer.Stop();
+    }
+
+    private void OnWarmTick()
+    {
+        var tv = Tv;
+        if (tv is null || !tv.IsWarmingUp)
+        {
+            _warmTimer.Stop();
+            return;
+        }
+        UpdateWarmRemaining();
+    }
+
+    /// <summary>Cria os itens de tempo (10, 20 e 30 min) sem disparar a mudança, mantendo o escolhido.</summary>
+    private void BuildWarmMinutesItems()
+    {
+        var wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            WarmMinutesCombo.Items.Clear();
+            foreach (var minutes in WarmMinuteOptions)
+            {
+                var item = new ComboBoxItem { Content = Loc.Instance.Format("tv.warm.minutes", minutes), Tag = minutes };
+                WarmMinutesCombo.Items.Add(item);
+                if (minutes == _warmMinutes)
+                    WarmMinutesCombo.SelectedItem = item;
+            }
+        }
+        finally
+        {
+            _loading = wasLoading;
+        }
+    }
+
+    private void OnWarmMinutesChanged()
+    {
+        if (_loading)
+            return;
+
+        if (WarmMinutesCombo.SelectedItem is ComboBoxItem { Tag: int minutes })
+            _warmMinutes = minutes;
     }
 
     private static string StateText(TvConnectionState state) => state switch
